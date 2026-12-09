@@ -9,6 +9,9 @@ Route::get('/status', fn () => ['status' => 'online', 'timestamp' => now()]);
 Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:10,60');
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:20,15');
 // Agente de vendas (WhatsApp): cria a empresa de teste. Só com pedido assinado (HMAC + anti-replay); 404 para tudo o resto.
+// Agente de vendas no WhatsApp (Laravel): webhook da Meta. O POST só é aceite com a assinatura X-Hub-Signature-256 válida.
+Route::get('/webhooks/whatsapp', [\App\Http\Controllers\Api\WhatsAppWebhookController::class, 'verify']);
+Route::post('/webhooks/whatsapp', [\App\Http\Controllers\Api\WhatsAppWebhookController::class, 'receive'])->middleware('throttle:300,1');
 Route::post('/agent/trial', [AgentController::class, 'createTrial'])->middleware(['throttle:20,60', 'agent.sig']);
 // Checkout da landing (sem login): cria a empresa BLOQUEADA + encomenda; comprovativo por link com token.
 Route::post('/public/checkout', [\App\Http\Controllers\Api\PublicStoreController::class, 'checkout'])->middleware('throttle:6,60');
