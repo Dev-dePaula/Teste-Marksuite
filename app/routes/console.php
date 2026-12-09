@@ -79,14 +79,24 @@ Artisan::command('security:lockdown {--maintenance : Coloca o sistema em manuten
 })->purpose('Resposta a incidente: termina todas as sessões (e opcionalmente fecha o sistema)');
 
 Artisan::command('security:backup {--keep=14}', function () {
-    $db = config('database.connections.sqlite.database');
-    if (!is_file($db)) return $this->error('Base SQLite não encontrada.');
+    $cfg = config('database.connections.' . config('database.default'));
+    $mysql = in_array($cfg['driver'], ['mysql', 'mariadb'], true);
+    if (!$mysql && !is_file($cfg['database'])) { $this->error('Base SQLite não encontrada.'); return 1; }
     $dir = env('BACKUP_DIR', dirname(base_path()) . '/backups-marksuite');
     if (!is_dir($dir)) mkdir($dir, 0700, true);
-    $file = $dir . '/db-' . now()->format('Ymd-His') . '.sqlite';
-    DB::connection()->getPdo()->exec("VACUUM INTO '" . str_replace("'", "''", $file) . "'"); // cópia consistente com a base em uso
+    $ext = $mysql ? 'sql' : 'sqlite';
+    $file = $dir . '/db-' . now()->format('Ymd-His') . '.' . $ext;
+    if ($mysql) {
+        // A palavra-passe segue por variável de ambiente, nunca na linha de comando.
+        $p = new \Symfony\Component\Process\Process(['mysqldump', '--host=' . $cfg['host'], '--port=' . $cfg['port'], '--user=' . $cfg['username'],
+            '--single-transaction', '--no-tablespaces', '--default-character-set=utf8mb4', '--result-file=' . $file, $cfg['database']], null, ['MYSQL_PWD' => (string) $cfg['password']], null, 600);
+        $p->run();
+        if (!$p->isSuccessful()) { @unlink($file); $this->error('Falha no mysqldump: ' . trim($p->getErrorOutput())); return 1; }
+    } else {
+        DB::connection()->getPdo()->exec("VACUUM INTO '" . str_replace("'", "''", $file) . "'"); // cópia consistente com a base em uso
+    }
     chmod($file, 0600);
-    $files = glob($dir . '/db-*.sqlite'); rsort($files);
+    $files = glob($dir . '/db-*.' . $ext); rsort($files);
     foreach (array_slice($files, (int) $this->option('keep')) as $old) unlink($old);
     $this->info("Backup criado: $file (" . count(array_slice($files, 0, (int) $this->option('keep'))) . ' mantidos)');
 })->purpose('Cópia de segurança diária da base de dados (rotação)');
@@ -121,3 +131,28 @@ Artisan::command('mail:test {to}', function () {
         return 1;
     }
 })->purpose('Envia um email de teste para validar o SMTP');
+
+// Par de chaves do produtor para a validação na AGT. Nunca substitui uma chave existente.
+Artisan::command('agt:chaves {--bits=1024}', function () {
+    $dir = storage_path('agt');
+    if (is_file("$dir/chave-privada.pem")) { $this->error("Já existe uma chave em $dir. Mudar de chave exige comunicação à AGT."); return 1; }
+    if (!is_dir($dir)) mkdir($dir, 0700, true);
+    $cnf = "$dir/openssl.cnf";
+    file_put_contents($cnf, "[req]\ndistinguished_name=dn\n[dn]\n");
+    $key = openssl_pkey_new(['private_key_bits' => (int) $this->option('bits'), 'private_key_type' => OPENSSL_KEYTYPE_RSA, 'config' => $cnf]);
+    if (!$key || !openssl_pkey_export($key, $pem, null, ['config' => $cnf])) { $this->error('Não foi possível gerar a chave: ' . openssl_error_string()); return 1; }
+    file_put_contents("$dir/chave-privada.pem", $pem);
+    chmod("$dir/chave-privada.pem", 0600);
+    file_put_contents("$dir/chave-publica.txt", openssl_pkey_get_details($key)['key']);
+    unlink($cnf);
+    $this->info("Pública (anexar no pedido à AGT): $dir/chave-publica.txt");
+    $this->info("Defina no .env: SIGN_PRIVATE_KEY_PATH=$dir/chave-privada.pem");
+    $this->warn('Faça uma cópia de segurança da chave privada em local seguro e nunca a envie a ninguém.');
+})->purpose('Gera o par de chaves RSA para a validação do software na AGT');
+
+// Regras de validação da AGT (Anexo I, n.º 13): cada reposição de cópia de segurança da base de dados fica registada.
+Artisan::command('agt:reposicao {motivo}', function (string $motivo) {
+    if (!is_dir(storage_path('agt'))) mkdir(storage_path('agt'), 0700, true);
+    file_put_contents(storage_path('agt/reposicoes.log'), now('Africa/Luanda')->format('Y-m-d\TH:i:s') . ' ' . str_replace(["\r", "\n"], ' ', $motivo) . PHP_EOL, FILE_APPEND);
+    $this->info('Reposição registada.');
+})->purpose('Regista uma reposição de cópia de segurança da base de dados');

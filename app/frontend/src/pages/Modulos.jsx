@@ -6,11 +6,11 @@ import { MODULE_INFO } from '../modulesInfo.js';
 const Kz = (n) => Number(n || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' Kz';
 const dmy = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '');
 
-// Abre a fatura-recibo (PDF) — o pedido leva o token, por isso é descarregada e aberta como blob
+// Abre o comprovativo de pagamento (PDF) — o pedido leva o token, por isso é descarregado e aberto como blob
 async function openInvoice(id, toast) {
   try {
     const res = await fetch(`/api/store/orders/${id}/invoice`, { headers: { Authorization: `Bearer ${localStorage.getItem('marksuite_token')}` } });
-    if (!res.ok) throw new Error('Fatura indisponível.');
+    if (!res.ok) throw new Error('Comprovativo de pagamento indisponível.');
     window.open(URL.createObjectURL(await res.blob()), '_blank');
   } catch (x) { toast(x.message, true); }
 }
@@ -61,7 +61,7 @@ function Pay({ order, pay, onDone }) {
           </div>
         </>}
         {order.status === 'REJEITADO' && <p className="errbox">Pagamento não confirmado{order.note ? `: ${order.note}` : '.'} Contacte a equipe MarkSuite.</p>}
-        {order.status === 'PAGO' && <p>Pagamento confirmado — os módulos já estão activos no seu menu (recarregue a página). {order.invoiceNumber && <button className="btn sm ghost" onClick={() => openInvoice(order.id, toast)}>Fatura {order.invoiceNumber}</button>}</p>}
+        {order.status === 'PAGO' && <p>Pagamento confirmado — os módulos já estão activos no seu menu (recarregue a página). {order.invoiceNumber && <button className="btn sm ghost" onClick={() => openInvoice(order.id, toast)}>Comprovativo de pagamento {order.invoiceNumber}</button>}</p>}
       </div>
     </div>
   );
@@ -145,7 +145,7 @@ export default function Modulos({ user }) {
                 </>}>
                   <p style={{ fontWeight: 600 }}>{c.resumo}</p>
                   <ul style={{ paddingLeft: 18, lineHeight: 1.7 }}>{c.itens.map((t) => <li key={t}>{t}</li>)}</ul>
-                  <p style={{ color: 'var(--muted)' }}>{m.price === null ? 'Preço por definir.' : `${Kz(m.price)} por mês.`}{m.active && m.expiresAt ? ` Activo até ${dmy(m.expiresAt)}.` : m.active ? ' Já activo.' : ''}{m.pending ? ' Tem uma encomenda em curso.' : ''}</p>
+                  <p style={{ color: 'var(--muted)' }}>{m.soon ? 'Em breve: ainda não está disponível para compra.' : m.price === null ? 'Preço por definir.' : `${Kz(m.price)} por mês.`}{m.active && m.expiresAt ? ` Activo até ${dmy(m.expiresAt)}.` : m.active ? ' Já activo.' : ''}{m.pending ? ' Tem uma encomenda em curso.' : ''}</p>
                   {!isDG && !m.active && <p className="errbox">Só o Director-Geral pode comprar módulos.</p>}
                 </Modal>
               );
@@ -160,7 +160,7 @@ export default function Modulos({ user }) {
                       <input type="checkbox" aria-label={`Seleccionar ${m.label}`} disabled={!can} checked={sel.includes(m.key)} onClick={(e) => e.stopPropagation()} onChange={() => toggle(m.key)} style={{ marginTop: 4 }} />
                       <div>
                         <strong>{m.label}</strong><br />
-                        {m.pending ? <Tag kind="blue">Encomenda em curso</Tag> : m.active ? <><Tag kind={m.renewable ? 'amb' : 'ok'}>{m.expiresAt ? `Activo até ${dmy(m.expiresAt)}` : 'Activo'}</Tag>{m.renewable && m.price !== null && <span style={{ color: 'var(--muted)' }}> · Renovar {Kz(m.price)}/mês</span>}</> : m.price === null ? <Tag kind="grey">Preço por definir</Tag> : <>{m.expired && <Tag kind="red">Expirou</Tag>} <span style={{ color: 'var(--muted)' }}>{Kz(m.price)}/mês</span></>}
+                        {m.pending ? <Tag kind="blue">Encomenda em curso</Tag> : m.active ? <><Tag kind={m.renewable ? 'amb' : 'ok'}>{m.expiresAt ? `Activo até ${dmy(m.expiresAt)}` : 'Activo'}</Tag>{m.renewable && m.price !== null && <span style={{ color: 'var(--muted)' }}> · Renovar {Kz(m.price)}/mês</span>}</> : m.soon ? <Tag kind="grey">Em breve</Tag> : m.price === null ? <Tag kind="grey">Preço por definir</Tag> : <>{m.expired && <Tag kind="red">Expirou</Tag>} <span style={{ color: 'var(--muted)' }}>{Kz(m.price)}/mês</span></>}
                         <small style={{ color: 'var(--blue)' }}>Ver funcionalidades →</small>
                       </div>
                     </div>
@@ -180,7 +180,7 @@ export default function Modulos({ user }) {
             {orders.length > 0 && (
               <div className="panel"><div className="hd"><h3>As minhas encomendas</h3></div>
                 <div className="bd"><table className="tbl"><thead><tr><th>Ref.</th><th>Módulos</th><th>Total</th><th>Estado</th><th /></tr></thead><tbody>
-                  {orders.map((o) => <tr key={o.id}><td>{o.reference}</td><td>{o.items.map((i) => i.label + (i.renew ? ' (renovação)' : '')).join(', ')}</td><td>{Kz(o.total)}</td><td><Tag kind={ST[o.status][1]}>{ST[o.status][0]}</Tag></td><td><button className="btn sm ghost" onClick={() => setCurrent(o)}>Abrir</button> {o.invoiceNumber && <button className="btn sm ghost" onClick={() => openInvoice(o.id, toast)}>Fatura</button>}</td></tr>)}
+                  {orders.map((o) => <tr key={o.id}><td>{o.reference}</td><td>{o.items.map((i) => i.label + (i.renew ? ' (renovação)' : '')).join(', ')}</td><td>{Kz(o.total)}</td><td><Tag kind={ST[o.status][1]}>{ST[o.status][0]}</Tag></td><td><button className="btn sm ghost" onClick={() => setCurrent(o)}>Abrir</button> {o.invoiceNumber && <button className="btn sm ghost" onClick={() => openInvoice(o.id, toast)}>Comprovativo de pagamento</button>}</td></tr>)}
                 </tbody></table></div></div>
             )}
           </>

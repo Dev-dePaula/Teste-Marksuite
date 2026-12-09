@@ -33,13 +33,15 @@ class PublicStoreController extends Controller
             'companyName' => 'required|string|min:2|max:120', 'nif' => 'required|string|min:5|max:30',
             'name' => 'required|string|min:2|max:120', 'email' => 'required|email|max:190',
             'phone' => 'nullable|string|max:40', 'address' => 'nullable|string|max:250',
-        ]);
+            'terms' => 'accepted',
+        ], ['terms.accepted' => 'Para continuar, aceite os Termos de Utilização e a Política de Privacidade.'        ]);
         if (!Store::configured()) abort(422, 'Os pagamentos ainda não estão disponíveis. Contacte a equipe MarkSuite.');
         $email = strtolower($d['email']);
 
         // Preços sempre do servidor; módulo sem preço não se compra.
         $prices = Store::prices(); $items = []; $total = 0.0;
         foreach (array_unique($d['modules']) as $k) {
+            if (!Store::available($k)) abort(422, Modules::CATALOG[$k] . Store::UNAVAILABLE);
             if ($prices[$k] === null) abort(422, Modules::CATALOG[$k] . ': preço ainda não definido.');
             $items[] = ['module' => $k, 'label' => Modules::CATALOG[$k], 'price' => $prices[$k], 'renew' => false];
             $total += $prices[$k];
@@ -64,6 +66,7 @@ class PublicStoreController extends Controller
             'plan' => 'basico', 'pendingPayment' => true, 'mustChangePassword' => true, 'source' => 'checkout',
             'nif' => $d['nif'], 'address' => $d['address'] ?? null, 'contactPhone' => $d['phone'] ?? null, 'companyEmail' => $email,
         ]);
+        DB::table('tenants')->where('id', $res['tenant']->id)->update(['termsVersion' => config('marksuite.terms_version'), 'termsAcceptedAt' => now()]);
         $token = bin2hex(random_bytes(24));
         $o = ModuleOrder::create(['tenantId' => $res['tenant']->id, 'userId' => $res['user']->id, 'items' => $items, 'total' => $total, 'status' => 'PENDENTE',
             'billName' => $d['companyName'], 'billNif' => $d['nif'], 'billEmail' => $email, 'billPhone' => $d['phone'] ?? null, 'billAddress' => $d['address'] ?? null,

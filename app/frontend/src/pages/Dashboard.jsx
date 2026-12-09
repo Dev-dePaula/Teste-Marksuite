@@ -22,7 +22,7 @@ export default function Dashboard({ user, go, greet, now, weekday }) {
       <>
         <div className="hero">
           <div className="bgimg" style={{ backgroundImage: "url('/bay.jpg')" }} />
-          <div className="logo-plate hero-logo"><img src="/logo.png" alt="Marksuite" /></div>
+          <div className="logo-plate hero-logo"><img src="/logo.png?v=2" alt="Marksuite" /></div>
           <div className="date"><span style={{ textTransform: 'capitalize' }}>{weekday}</span><b>{now.getDate()}</b><span>{now.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })}</span><br /><span>{now.toTimeString().slice(0, 5)}</span></div>
           <h2>{greet}, <span>{user.name}</span></h2>
           <p>Aqui está o que precisa de saber hoje.</p>

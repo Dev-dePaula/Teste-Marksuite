@@ -1,6 +1,9 @@
 <?php
 
 return [
+    // versão (data) dos Termos de Utilização e da Política de Privacidade; mudar quando o texto mudar
+    'terms_version' => '2026-12-08',
+
     // Módulos de venda com que uma empresa NOVA começa: vazio = só a base (Centro de Comando, Empresas, Tutorial, Configurações, Monitorização). 'all' = todos.
     'default_modules' => (function () { $v = trim((string) env('DEFAULT_MODULES', '')); return $v === 'all' ? 'all' : array_values(array_filter(array_map('trim', explode(',', $v)))); })(),
     // Registo directo no sistema (POST /api/auth/register). Desligue em produção: a compra faz-se pelo checkout da landing.
@@ -29,4 +32,7 @@ return [
         // Endereço que o cliente recebe para entrar.
         'login_url' => (string) env('PUBLIC_APP_URL', ''),
     ],
+
+    // WhatsApp comercial do site (só dígitos com indicativo, ex.: 244923000000). Vazio = botão oculto.
+    'whatsapp' => preg_replace('/\D+/', '', (string) env('SITE_WHATSAPP', '')),
 ];

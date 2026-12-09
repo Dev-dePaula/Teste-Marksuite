@@ -147,12 +147,37 @@ class SuperAdminController extends Controller
         return back()->with('ok', 'Empresa actualizada.');
     }
 
+    /**
+     * Exclui DEFINITIVAMENTE uma empresa e todos os seus dados (utilizadores, clientes, facturas, etc.).
+     * Exige escrever o nome exacto da empresa. As encomendas/comprovativos de pagamento da plataforma ficam guardados (registo financeiro).
+     */
+    public function deleteTenant(Request $r, int $id)
+    {
+        $t = DB::table('tenants')->find($id) ?? abort(404);
+        $d = $r->validate(['confirm' => 'required|string|max:200'], ['confirm.required' => 'Escreva o nome exacto da empresa para confirmar a exclusão.']);
+        if (trim($d['confirm']) !== trim($t->name)) return back()->with('err', 'O nome escrito não coincide com o da empresa. Nada foi excluído.');
+        $keep = ['module_orders', 'tenants'];
+        $counts = [];
+        DB::transaction(function () use ($id, $keep, &$counts) {
+            foreach (DB::table('users')->where('tenantId', $id)->pluck('id') as $uid) $this->revoke($uid);
+            foreach (\Illuminate\Support\Facades\Schema::getTableListing() as $full) {
+                $tbl = preg_replace('/^[^.]+\./', '', $full);
+                if (in_array($tbl, $keep, true) || !\Illuminate\Support\Facades\Schema::hasColumn($tbl, 'tenantId')) continue;
+                $n = DB::table($tbl)->where('tenantId', $id)->delete();
+                if ($n) $counts[$tbl] = $n;
+            }
+            DB::table('tenants')->where('id', $id)->delete();
+        });
+        Security::event('SA_EMPRESA_EXCLUIDA', $r->ip(), $r->attributes->get('sa')->email, "tenant $id \"{$t->name}\" excluída: " . json_encode($counts));
+        return redirect('/superadmin/empresas')->with('ok', "Empresa \"{$t->name}\" e todos os seus dados foram excluídos. As encomendas e comprovativos de pagamento ficam guardados.");
+    }
+
     /** Adiciona ou bloqueia um módulo de uma empresa (bloquear = some do menu e a API recusa). */
     public function tenantModule(Request $r, int $id)
     {
         $t = Tenant::find($id) ?? abort(404);
         $d = $r->validate(['action' => 'required|in:add,remove', 'module' => 'required|in:' . implode(',', Modules::keys()), 'days' => 'nullable|integer|min:1|max:3650']);
-        $cur = Modules::of($t);
+        $cur = Modules::purchased($t);
         $new = $d['action'] === 'add' ? array_merge($cur, [$d['module']]) : array_diff($cur, [$d['module']]);
         $exp = $t->modulesExpiry ?? [];
         if ($d['action'] === 'add' && !empty($d['days'])) $exp[$d['module']] = now()->addDays((int) $d['days'])->toDateTimeString();
@@ -193,7 +218,7 @@ class SuperAdminController extends Controller
     // ---------- encomendas de módulos ----------
     public function orders(Request $r)
     {
-        $q = DB::table('module_orders')->join('tenants', 'tenants.id', '=', 'module_orders.tenantId')->select('module_orders.*', 'tenants.name as tenantName');
+        $q = DB::table('module_orders')->leftJoin('tenants', 'tenants.id', '=', 'module_orders.tenantId')->select('module_orders.*', DB::raw("COALESCE(tenants.name, module_orders.billName || ' (empresa excluída)') as tenantName"));
         if ($s = $r->query('status')) $q->where('module_orders.status', $s);
         return view('superadmin.orders', ['rows' => $q->orderByDesc('module_orders.id')->paginate(25)->withQueryString(),
             'statuses' => ['PENDENTE', 'COMPROVATIVO', 'PAGO', 'REJEITADO', 'CANCELADO']]);
@@ -219,7 +244,7 @@ class SuperAdminController extends Controller
     {
         $o = DB::table('module_orders')->find($id) ?? abort(404);
         abort_unless($o->status === 'PAGO' && $o->invoiceNumber, 404);
-        return response(\App\Services\Invoice::pdf($id), 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'inline; filename="fatura-' . $o->reference . '.pdf"', 'X-Content-Type-Options' => 'nosniff']);
+        return response(\App\Services\Invoice::pdf($id), 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'inline; filename="comprovativo-pagamento-' . $o->reference . '.pdf"', 'X-Content-Type-Options' => 'nosniff']);
     }
 
     /** Confirmar o pagamento activa os módulos da encomenda; rejeitar pede motivo. */
@@ -235,6 +260,7 @@ class SuperAdminController extends Controller
                 $t = Tenant::find($o->tenantId);
                 $wasPending = (bool) $t->pendingPayment;
                 if ($wasPending) $t->update(['pendingPayment' => false]); // pagamento confirmado: liberta o acesso
+                if ($t->plan === 'teste') $t->update(['plan' => 'basico', 'trialCodeHash' => null]); // o teste converte-se em cliente pagante
                 $items = json_decode($o->items, true) ?: [];
                 $until = Modules::activate($t, array_column($items, 'module'), 1); // 1 mês (ou +1 mês sobre a validade actual)
                 foreach ($items as &$i) $i['until'] = $until[$i['module']]->toDateString();
@@ -243,7 +269,7 @@ class SuperAdminController extends Controller
             $num = \App\Services\Invoice::number($o->id);
             \App\Services\ModuleMail::paid(DB::table('module_orders')->find($o->id), $num, \App\Services\Invoice::pdf($o->id), $wasPending);
             Security::event('SA_PAGAMENTO', $r->ip(), $email, "{$o->reference} confirmado");
-            return back()->with('ok', "Pagamento confirmado: módulos activados por 1 mês e fatura-recibo $num enviada por email.");
+            return back()->with('ok', "Pagamento confirmado: módulos activados por 1 mês e comprovativo de pagamento $num enviado por email.");
         }
         DB::table('module_orders')->where('id', $o->id)->update(['status' => 'REJEITADO', 'note' => $d['note'] ?? null, 'confirmedBy' => $email, 'updatedAt' => now()]);
         \App\Services\ModuleMail::rejected($o, $d['note'] ?? null);

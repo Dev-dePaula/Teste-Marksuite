@@ -29,6 +29,7 @@ Route::prefix('superadmin')->group(function () {
         Route::get('/empresas', [SuperAdminController::class, 'tenants'])->name('sa.tenants');
         Route::get('/empresas/{id}', [SuperAdminController::class, 'tenant'])->name('sa.tenant');
         Route::post('/empresas/{id}', [SuperAdminController::class, 'updateTenant']);
+        Route::post('/empresas/{id}/excluir', [SuperAdminController::class, 'deleteTenant'])->whereNumber('id');
         Route::post('/empresas/{id}/modulos', [SuperAdminController::class, 'tenantModule']);
         Route::get('/home', [\App\Http\Controllers\HomeAdminController::class, 'index'])->name('sa.home');
         Route::post('/home/textos', [\App\Http\Controllers\HomeAdminController::class, 'saveTexts']);
@@ -59,8 +60,12 @@ Route::prefix('superadmin')->group(function () {
 
 // ---------- landing page pública (vitrine dos módulos) ----------
 Route::get('/home', [\App\Http\Controllers\LandingController::class, 'home']);
+Route::get('/home/teste', [\App\Http\Controllers\LandingController::class, 'trial']);
+Route::view('/home/termos', 'site.legal.termos');
+Route::view('/home/privacidade', 'site.legal.privacidade');
 Route::get('/home/checkout', [\App\Http\Controllers\LandingController::class, 'checkout']);
 Route::get('/home/pagamento/{token}', [\App\Http\Controllers\LandingController::class, 'payment'])->where('token', '[a-f0-9]{48}');
+Route::get('/home/pagamento/{token}/proforma', [\App\Http\Controllers\LandingController::class, 'proforma'])->where('token', '[a-f0-9]{48}');
 Route::get('/home/{slug}', [\App\Http\Controllers\LandingController::class, 'module'])->where('slug', '[a-z]+');
 Route::get('/home-img/{id}', [\App\Http\Controllers\LandingController::class, 'image'])->whereNumber('id');
 Route::get('/sitemap.xml', [\App\Http\Controllers\LandingController::class, 'sitemap']);

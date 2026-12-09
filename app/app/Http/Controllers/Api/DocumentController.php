@@ -52,10 +52,11 @@ class DocumentController extends Controller
             'contactId' => ['nullable', 'integer', $this->ex('contacts')], 'newClient' => 'sometimes|array', 'newClient.name' => 'required_with:newClient|string|max:255',
             'newClient.nif' => 'nullable|string|max:50', 'newClient.email' => 'nullable|string|max:255', 'newClient.phone' => 'nullable|string|max:50',
             'newClient.whatsapp' => 'nullable|string|max:50', 'newClient.address' => 'nullable|string|max:500',
-            'issueDate' => 'required|date', 'terms' => 'nullable|string|max:30', 'serie' => 'nullable|string|max:10', 'vref' => 'nullable|string|max:60', 'place' => 'nullable|string|max:120',
+            'issueDate' => 'required|date', 'taxPointDate' => 'nullable|date', 'terms' => 'nullable|string|max:30', 'serie' => 'nullable|string|alpha_num:ascii|max:10', 'vref' => 'nullable|string|max:60', 'place' => 'nullable|string|max:120',
             'notes' => 'nullable|string|max:2000', 'gdiscPct' => 'sometimes|numeric|min:0|max:100', 'retPct' => 'sometimes|numeric|min:0|max:100',
             'lines' => 'present|array|max:200', 'lines.*.code' => 'nullable|string|max:40', 'lines.*.description' => 'nullable|string|max:500', 'lines.*.qty' => 'sometimes|numeric|min:0',
             'lines.*.price' => 'sometimes|numeric|min:0', 'lines.*.discPct' => 'sometimes|numeric|min:0|max:100', 'lines.*.ivaRate' => 'sometimes|numeric|min:0|max:100',
+            'lines.*.exemptionCode' => ['nullable', 'regex:/^M\d{2}$/'], 'lines.*.exemptionReason' => 'nullable|string|min:6|max:60',
             'lines.*.itemId' => ['nullable', 'integer', $this->ex('items')], 'lines.*.newItem' => 'sometimes|boolean',
             'transport' => 'sometimes|array', 'delivery' => 'sometimes|array', 'originId' => ['nullable', 'integer', $this->ex('invoices')], 'emit' => 'sometimes|boolean',
         ];
@@ -98,6 +99,8 @@ class DocumentController extends Controller
         $inv->setAttribute('view', ['by' => $v['by'], 'net' => $v['net'], 'tax' => $v['tax'], 'total' => $v['total'], 'ret' => $v['ret'], 'cativo' => $v['cativo'], 'recv' => $v['recv']]);
         $inv->setAttribute('qr', (Fiscal::TYPES[$inv->docType]['fisc'] ?? false) && $inv->hash ? Render::qrText($inv) : null);
         $inv->setAttribute('link', $inv->draft ? null : Notify::docLink($inv->id));
+        $inv->setAttribute('printMark', !$inv->draft && $inv->hash ? \App\Services\Signing::printMark($inv) : null);
+        $inv->makeHidden('signature');
         return $inv;
     }
 
@@ -134,6 +137,31 @@ class DocumentController extends Controller
     }
 
     public function cancel(Request $r, int $id) { return Billing::cancelDocument($id, $r->user()) ?: ['ok' => true]; }
+
+    public function credit(Request $r, int $id)
+    {
+        $d = $r->validate(['reason' => 'required|string|min:3|max:200', 'lines' => 'required|array|min:1|max:200', 'lines.*.lineId' => 'required|integer', 'lines.*.qty' => 'required|numeric|gt:0']);
+        return response()->json(Billing::creditPartial($id, $d['lines'], $d['reason'], $r->user()), 201);
+    }
+
+    /** Página imprimível do documento (a mesma que o cliente recebe). */
+    public function printHtml(int $id)
+    {
+        $inv = Render::load($id);
+        if (!$inv || $inv->draft) abort(404, 'Só documentos emitidos podem ser impressos.');
+        $html = Render::html($inv);
+        $inv->increment('printCount');
+        return ['html' => $html];
+    }
+
+    public function receiptHtml(int $id)
+    {
+        $r = Receipt::with('invoice.company')->find($id) ?? abort(404, 'Recibo não encontrado.');
+        if ($r->invoice->kind !== 'RECEBER') abort(404, 'Recibo não encontrado.');
+        $html = Render::receiptHtml($r);
+        $r->increment('printCount');
+        return ['html' => $html];
+    }
 
     public function printed(int $id)
     {
@@ -243,7 +271,12 @@ class DocumentController extends Controller
     public function updateContact(Request $r, int $id)
     {
         $c = Contact::findOrFail($id);
-        $c->update($r->validate($this->contactRules(true)));
+        $d = $r->validate($this->contactRules(true));
+        if (Invoice::where('contactId', $id)->where('draft', false)->exists()) {
+            if ($c->nif && array_key_exists('nif', $d) && $d['nif'] !== $c->nif) abort(409, 'O NIF de um cliente com documentos emitidos não pode ser alterado.');
+            if (!$c->nif && empty($d['nif']) && isset($d['name']) && $d['name'] !== $c->name) abort(409, 'Cliente sem NIF e com documentos emitidos: o nome só pode mudar depois de indicar o NIF.');
+        }
+        $c->update($d);
         return $c;
     }
 
@@ -279,7 +312,12 @@ class DocumentController extends Controller
     public function updateItem(Request $r, int $id)
     {
         $i = Item::findOrFail($id);
-        $i->update($r->validate($this->itemRules(true)));
+        $d = $r->validate($this->itemRules(true));
+        if (isset($d['description']) && $d['description'] !== $i->description
+            && \App\Models\InvoiceLine::where('itemId', $id)->whereIn('invoiceId', Invoice::where('draft', false)->select('id'))->exists()) {
+            abort(409, 'Artigo com documentos emitidos: a descrição não pode ser alterada. Crie um novo artigo.');
+        }
+        $i->update($d);
         return $i;
     }
 
@@ -293,7 +331,8 @@ class DocumentController extends Controller
     {
         $c = Company::findOrFail($id);
         $c->update($r->validate(['nif' => 'nullable|string|max:50', 'address' => 'nullable|string|max:255', 'email' => 'nullable|string|max:255', 'phone' => 'nullable|string|max:50',
-            'website' => 'nullable|string|max:120', 'iban' => 'nullable|string|max:60', 'ivaRegime' => ['sometimes', Rule::in(array_keys(Fiscal::REGIMES))]]));
+            'website' => 'nullable|string|max:120', 'iban' => 'nullable|string|max:60', 'city' => 'nullable|string|max:50',
+            'exemptionCode' => ['nullable', 'regex:/^M\d{2}$/'], 'exemptionReason' => 'nullable|string|min:6|max:60', 'ivaRegime' => ['sometimes', Rule::in(array_keys(Fiscal::REGIMES))]]));
         return $c;
     }
 
@@ -348,7 +387,12 @@ class DocumentController extends Controller
         $add('cativo', 'IVA cativo', 'info', $cat->count() ? "{$cat->count()} cliente(s) retêm IVA: " . $cat->take(3)->map(fn ($c) => "{$c->name} ({$c->cativoPct}%)")->implode(', ') . '. O documento mostra o valor retido e o valor a receber.' : 'Nenhum cliente com retenção de IVA. Estado, petrolíferas, bancos, seguradoras e operadoras de telecomunicações retêm 100% ou 50%.', 'Código do IVA, art. 21.º; Dec. Pres. 71/25, art. 6.º n.º 3');
         $dd = Rules::daysBetween('2027-01-01', Rules::today());
         $add('einv', 'Facturação electrónica obrigatória', $reg === 'exclusao' ? 'info' : 'warn', $reg === 'exclusao' ? 'Opcional para o Regime de Exclusão, mediante pedido à AGT.' : ($dd > 0 ? "Faltam $dd dias para 1 de Janeiro de 2027, data em que passa a ser obrigatória" : 'Obrigatória desde 1 de Janeiro de 2027') . ' para os regimes Geral e Simplificado. Exige software validado pela AGT e comunicação em tempo real.', 'Dec. Pres. 71/25, arts. 16.º e 17.º; Dec. Exec. 683/25');
-        $add('sw', 'Software validado pela AGT', 'info', 'Este módulo ainda não está validado pela AGT e não comunica facturas à AGT. Para emitir facturas com valor fiscal, use um programa da lista de software validado publicada pela AGT.', 'Dec. Pres. 71/25, art. 7.º n.º 1 e art. 10.º n.º 1 j)');
+        $add('sw', 'Software validado pela AGT', 'info', \App\Services\Signing::certified() ? 'Programa validado n.º ' . config('agt.certificate_number') . '.' : 'Este módulo ainda não está validado pela AGT e não comunica facturas à AGT. Para emitir facturas com valor fiscal, use um programa da lista de software validado publicada pela AGT.', 'Dec. Pres. 71/25, art. 7.º n.º 1 e art. 10.º n.º 1 j)');
+        $missing = array_keys(array_filter(['NIF' => strlen(trim((string) $co?->nif)) < 10, 'morada' => !$co?->address, 'cidade' => !$co?->city,
+            'motivo de isenção' => $zero && (!$co?->exemptionCode || !$co?->exemptionReason)]));
+        $add('saft', 'Dados obrigatórios do SAF-T', $missing ? 'warn' : 'ok', $missing ? 'Por preencher nos dados fiscais: ' . implode(', ', $missing) . '.' : 'Dados da empresa completos.', 'SAF-T (AO) 1.01_01');
+        $restores = is_file(storage_path('agt/reposicoes.log')) ? count(file(storage_path('agt/reposicoes.log'))) : 0;
+        $add('repo', 'Reposições de cópias de segurança', 'info', "$restores reposição(ões) registada(s).", 'Regras de validação, Anexo I, n.º 13');
         $sc = array_values(array_filter($out, fn ($x) => $x['s'] !== 'info')); $ok = count(array_filter($sc, fn ($x) => $x['s'] === 'ok'));
         return ['checks' => $out, 'score' => $sc ? (int) round(100 * $ok / count($sc)) : 100, 'regime' => $reg, 'deadlines' => Fiscal::deadlines()];
     }
@@ -358,7 +402,12 @@ class DocumentController extends Controller
     {
         $d = Invoice::whereNotNull('hash')->find($id) ?? abort(404, 'Documento fiscal emitido não encontrado.');
         $total = (float) ($d->grossTotal ?? $d->amount);
-        $exp = Fiscal::docHash($d->issueDate, $d->docNumber, $total + 1, $d->prevHash);
+        if ($d->systemEntryDate) {
+            $prev = Invoice::where('companyId', $d->companyId)->where('docType', $d->docType)->where('serie', $d->serie)->whereNotNull('systemEntryDate')
+                ->where('eseq', '<', $d->eseq)->orderByDesc('eseq')->first();
+            $copy = clone $d; $copy->grossTotal = $total + 1;
+            $exp = hash('sha256', \App\Services\Signing::message($copy, $d->docNumber, $prev ? ($prev->signature ?: $prev->hash) : ''));
+        } else $exp = Fiscal::docHash($d->issueDate, $d->docNumber, $total + 1, $d->prevHash);
         return ['docNumber' => $d->docNumber, 'originalTotal' => $total, 'alteredTotal' => Accounting::r2($total + 1), 'storedHash' => $d->hash, 'hashIfAltered' => $exp, 'detected' => $exp !== $d->hash];
     }
 
@@ -392,6 +441,15 @@ class DocumentController extends Controller
         else $result = ['apagar' => 0];
         return ['month' => $r->query('month'), 'regime' => $reg, 'by' => $by, 'docs' => $docs->slice(-50)->reverse()->values(), 'cativo' => Accounting::r2($cativo), 'result' => $result,
             'due' => $due, 'daysLeft' => Rules::daysBetween($due, Rules::today())];
+    }
+
+    /** Ficheiro SAF-T (AO) de facturação do período, validado contra o XSD antes de ser entregue. */
+    public function saft(Request $r)
+    {
+        $d = $r->validate(['companyId' => ['required', 'integer', $this->ex('companies')], 'from' => 'required|date_format:Y-m-d', 'to' => 'required|date_format:Y-m-d|after_or_equal:from']);
+        $xml = \App\Services\Saft::export(Company::findOrFail($d['companyId']), $d['from'], $d['to']);
+        if ($errors = \App\Services\Saft::validate($xml)) abort(422, 'O SAF-T não passa na validação: ' . implode(' | ', array_slice($errors, 0, 3)));
+        return response($xml)->withHeaders(['Content-Type' => 'application/xml; charset=utf-8', 'Content-Disposition' => "attachment; filename=\"SAFT-AO_{$d['from']}_{$d['to']}.xml\""]);
     }
 
     public function lateConfig() { return Billing::lateConfig(); }

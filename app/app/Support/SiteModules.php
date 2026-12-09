@@ -2,12 +2,14 @@
 
 namespace App\Support;
 
-use App\Services\Store;
+use App\Services\{Ai, Store};
 use Illuminate\Support\Facades\DB;
 
 /** Conteúdo comercial da landing page: uma página por módulo. Os nomes e os preços vêm do sistema (Modules / Store). */
 class SiteModules
 {
+    public const FISCAL_NOTE = 'O MarkSuite ainda não está validado pela AGT: os documentos emitidos no sistema e o comprovativo de pagamento da subscrição não têm valor fiscal.';
+
     public const CATS = ['comercial' => 'Comercial', 'financas' => 'Finanças', 'gestao' => 'Gestão', 'estrategia' => 'Estratégia', 'ia' => 'Automação & IA'];
 
     /** key => [cat, icon, mock, tag, destaques[[titulo, texto]]] */
@@ -42,11 +44,11 @@ class SiteModules
         ]],
         'fat' => ['financas', 'receipt', 'invoice', 'Facturação pensada para as regras de Angola.', [
             ['10 tipos de documento', 'Factura, pró-forma, nota de crédito, recibo e mais.'],
-            ['Integridade garantida', 'Numeração sequencial com hash encadeado e verificação de adulteração.'],
+            ['Verificação de integridade', 'Numeração sequencial com hash encadeado e verificação de adulteração.'],
             ['Impostos tratados', 'IVA, IVA cativo, retenção na fonte e encargos de mora.'],
             ['Envio ao cliente', 'WhatsApp e email, com ligação pública para o cliente ver o documento.'],
             ['Catálogo e clientes', 'Artigos e ficheiro de clientes reutilizáveis em cada documento.'],
-            ['Conformidade AGT', 'Painel de conformidade e apuramento de IVA.'],
+            ['Apuramento de IVA', 'Painel de apoio ao apuramento de IVA e às obrigações fiscais.'],
         ]],
         'cont' => ['financas', 'calc', 'ledger', 'Contabilidade organizada, ligada ao resto do sistema.', [
             ['Plano de contas pronto', 'Comece a lançar no primeiro dia, sem configurar nada.'],
@@ -138,7 +140,7 @@ class SiteModules
         ['Como é o pagamento?', 'Por transferência bancária (IBAN). Escolhe os módulos, preenche os dados da empresa e mostramos-lhe os dados da conta. Faz a transferência e envia o comprovativo na mesma página.'],
         ['A subscrição é mensal?', 'Sim. Cada pagamento activa o módulo por 1 mês. Avisamos por email antes de terminar para renovar sem interrupções.'],
         ['Quando posso entrar no sistema?', 'Assim que confirmarmos a sua transferência. Os dados de acesso (utilizador e palavra-passe temporária) são enviados para o seu email logo ao finalizar a compra, mas o acesso só é libertado depois da confirmação do pagamento.'],
-        ['Recebo factura?', 'Sim. Assim que confirmamos o pagamento, enviamos a fatura-recibo em PDF para o seu email.'],
+        ['Recebo factura?', 'Recebe um comprovativo de pagamento em PDF por email, assim que confirmamos a transferência.'],
         ['Os dados da minha empresa ficam separados das outras?', 'Sim. Cada empresa tem o seu espaço isolado, e só os utilizadores dela têm acesso.'],
         ['E se eu não renovar?', 'O módulo é bloqueado no fim do período e os seus dados ficam guardados. Basta renovar para voltar a usar.'],
     ];
@@ -149,9 +151,9 @@ class SiteModules
     public const TEXTS = [
         'hero_title' => ['Título do topo (início)', 'Pague só pelos módulos'],
         'hero_grad' => ['Título do topo (parte colorida)', 'que a sua empresa usa.'],
-        'hero_sub' => ['Texto do topo', 'Faturação, CRM, contabilidade, projectos, pessoas e inteligência artificial. Comece com um módulo e acrescente outros quando precisar. Sem contratos longos.'],
+        'hero_sub' => ['Texto do topo', 'Para a direcção de empresas em Angola: acompanhe cobranças, caixa, projectos e equipa, em Kwanzas. Comece com um módulo e acrescente outros quando precisar. Sem contratos longos.'],
         'closing_title' => ['Título do fecho', 'Pronto para começar?'],
-        'closing_sub' => ['Texto do fecho', 'Escolha o seu primeiro módulo e tenha a empresa organizada ainda hoje.'],
+        'closing_sub' => ['Texto do fecho', 'Escolha o seu primeiro módulo. O acesso abre depois de confirmarmos a sua transferência.'],
     ];
 
     public static function text(string $key): string
@@ -189,8 +191,15 @@ class SiteModules
             if ($o && $o->tag !== null && trim($o->tag) !== '') $tag = $o->tag;
             $custom = $o && $o->items !== null ? json_decode($o->items, true) : null;
             if (is_array($custom)) $items = $custom;
+            $price = $prices[$k] ?? null;
+            $soon = false;
+            if (!Ai::configured()) {
+                if (!is_array($custom)) $items = array_values(array_filter($items, fn ($i) => !preg_match('/\bIA\b/u', $i[0])));
+                if ($k === 'ia' && (!$o || trim((string) $o->tag) === '')) $tag = 'Automatiza o trabalho repetitivo.';
+            }
+            if (!Store::available($k)) { $soon = true; $price = null; }
             $out[$k] = ['key' => $k, 'name' => $name, 'cat' => $cat, 'catName' => self::CATS[$cat], 'icon' => $icon, 'mock' => $mock, 'tag' => $tag, 'items' => $items,
-                'price' => $prices[$k] ?? null, 'visible' => $visible, 'customized' => (bool) $o, 'images' => ($imgs[$k] ?? collect())->all()];
+                'price' => $price, 'soon' => $soon, 'visible' => $visible, 'customized' => (bool) $o, 'images' => ($imgs[$k] ?? collect())->all()];
         }
         return $out;
     }

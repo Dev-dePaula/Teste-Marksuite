@@ -13,7 +13,7 @@ const F = ({ id, label, req, children, wide }) => (<div className="field" style=
 function fromDoc(d) {
   return {
     id: d.id, docType: d.docType, companyId: d.companyId, contactId: d.contactId || null, customerName: d.counterparty === '—' ? '' : d.counterparty, newClient: { name: '', nif: '', email: '', phone: '', whatsapp: '', address: '' },
-    issueDate: String(d.issueDate).slice(0, 10), terms: d.terms || '45 dias', serie: d.serie || '', vref: d.vref || '', place: d.place || '', notes: d.notes || '', gdiscPct: String(+d.gdiscPct || ''), retPct: String(+d.retPct || ''),
+    issueDate: String(d.issueDate).slice(0, 10), taxPointDate: d.taxPointDate ? String(d.taxPointDate).slice(0, 10) : '', terms: d.terms || '45 dias', serie: d.serie || '', vref: d.vref || '', place: d.place || '', notes: d.notes || '', gdiscPct: String(+d.gdiscPct || ''), retPct: String(+d.retPct || ''),
     transport: { plate: '', loadDate: today(), from: {}, to: {}, ...(d.transport || {}) }, delivery: { date: today(), place: '', ...(d.delivery || {}) }, originId: d.originId || null,
     lines: d.lines.length ? d.lines.map((l) => ({ code: l.code || '', description: l.description, qty: String(+l.qty), price: String(+l.price), discPct: String(+l.discPct || 0), ivaRate: String(+l.ivaRate), itemId: l.itemId || null, newItem: false })) : [blank()],
   };
@@ -68,7 +68,7 @@ function Form({ init, onDone, onCancel }) {
 
   const payload = (emit) => ({
     docType: d.docType, companyId: +companyId, contactId: d.contactId || null, ...(d.contactId || !d.newClient.name.trim() ? {} : { newClient: d.newClient }),
-    issueDate: d.issueDate, terms: d.terms, serie: d.serie || null, vref: d.vref || null, place: d.place || null, notes: d.notes || null,
+    issueDate: d.issueDate, taxPointDate: d.taxPointDate || null, terms: d.terms, serie: d.serie || null, vref: d.vref || null, place: d.place || null, notes: d.notes || null,
     gdiscPct: num(d.gdiscPct), retPct: num(d.retPct), originId: d.originId, emit,
     lines: d.lines.map((l) => ({ code: l.code || null, description: l.description, qty: num(l.qty), price: num(l.price), discPct: num(l.discPct), ivaRate: num(l.ivaRate), itemId: l.itemId, newItem: l.newItem })),
     ...(d.docType === 'GT' ? { transport: d.transport } : {}), ...(d.docType === 'EN' ? { delivery: d.delivery } : {}),
@@ -141,6 +141,7 @@ function Form({ init, onDone, onCancel }) {
       <div className="panel" style={{ marginBottom: 14 }}><h3 style={{ marginTop: 0 }}>Detalhes do documento</h3>
         <div className="frow">
           <F id="e_dt" label="Data"><input id="e_dt" type="date" value={d.issueDate} onChange={(e) => set('issueDate', e.target.value)} /></F>
+          <F id="e_tp" label="Bens/serviços disponibilizados em (se diferente)"><input id="e_tp" type="date" value={d.taxPointDate || ''} onChange={(e) => set('taxPointDate', e.target.value)} /></F>
           {d.docType !== 'GT' && d.docType !== 'FR' && <F id="e_tm" label={d.docType === 'PF' ? 'Válido até' : 'Vencimento'}><select id="e_tm" value={d.terms} onChange={(e) => set('terms', e.target.value)}>{TERMS.map((t) => <option key={t}>{t}</option>)}</select></F>}
           <F id="e_vr" label="V/ Ref."><input id="e_vr" value={d.vref} onChange={(e) => set('vref', e.target.value)} /></F>
           <F id="e_se" label="Série"><select id="e_se" value={d.serie} onChange={(e) => set('serie', e.target.value)}>{[new Date().getFullYear(), new Date().getFullYear() - 1].map((y) => <option key={y}>{y}</option>)}</select></F>

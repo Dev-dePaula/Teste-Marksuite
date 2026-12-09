@@ -13,7 +13,7 @@ class PublicCheckoutTest extends TestCase
 {
     use RefreshDatabase;
 
-    private array $body = ['modules' => ['fat', 'cont'], 'companyName' => 'Cliente Novo Lda', 'nif' => '5417000000', 'name' => 'Ana Silva', 'email' => 'ana@novo.test', 'phone' => '923000000', 'address' => 'Luanda'];
+    private array $body = ['modules' => ['fat', 'cont'], 'companyName' => 'Cliente Novo Lda', 'nif' => '5417000000', 'name' => 'Ana Silva', 'email' => 'ana@novo.test', 'phone' => '923000000', 'address' => 'Luanda', 'terms' => '1'];
 
     private function setup_store(): void
     {
@@ -32,7 +32,7 @@ class PublicCheckoutTest extends TestCase
 
         // páginas públicas, sem botões de entrar / criar conta
         $this->get('/home')->assertOk()->assertDontSee('Entrar')->assertDontSee('/app/?register', false);
-        $this->get('/home/checkout?add=fat')->assertOk()->assertSee('Dados da sua empresa')->assertSee('Finalizar pagamento')->assertSee('Finalizar compra');
+        $this->get('/home/checkout?add=fat')->assertOk()->assertSee('Dados da sua empresa')->assertSee('Criar conta e ver o IBAN')->assertSee('Finalizar compra');
 
         // preço do cliente é ignorado; módulo sem preço recusado
         $this->postJson('/api/public/checkout', ['modules' => ['crm']] + $this->body)->assertStatus(422);
@@ -86,6 +86,24 @@ class PublicCheckoutTest extends TestCase
         $ok = $this->postJson('/api/auth/login', ['username' => 'ana@novo.test', 'password' => $m[1]])->assertOk();
         $this->assertTrue($ok->json('user.mustChangePassword'));
         $this->assertContains('fat', $ok->json('user.tenant.modules'));
+    }
+
+    public function test_pagamento_mostra_qr_e_proforma_pdf(): void
+    {
+        Storage::fake('local');
+        $this->setup_store();
+        $token = $this->postJson('/api/public/checkout', $this->body)->assertCreated()->json('token');
+
+        $this->get("/home/pagamento/$token")->assertOk()->assertSee('<svg', false)->assertSee("/home/pagamento/$token/proforma", false);
+        $pf = $this->get("/home/pagamento/$token/proforma")->assertOk();
+        $this->assertStringStartsWith('%PDF', $pf->getContent());
+        $this->assertSame('application/pdf', $pf->headers->get('Content-Type'));
+        $this->assertStringContainsString('/Subtype /Image', $pf->getContent()); // o QR foi realmente desenhado no PDF (PNG)
+        $this->get('/home/pagamento/' . str_repeat('a', 48) . '/proforma')->assertNotFound();
+
+        // sem IBAN configurado não há QR
+        DB::table('platform_settings')->where('key', 'iban')->update(['value' => '']);
+        $this->get("/home/pagamento/$token")->assertOk()->assertDontSee('QR com os dados', false);
     }
 
     public function test_email_repetido_e_registo_directo_fechado(): void

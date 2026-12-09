@@ -5,7 +5,9 @@
 @php
   $icon = fn ($n) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' . \App\Support\SiteModules::ICONS[$n] . '"/></svg>';
   $kz = fn ($p) => $p ? number_format($p, 0, ',', '.') . ' Kz/mês' : 'Sob consulta';
-  $buy = $m['price'] ? '/home/checkout?add=' . $m['key'] : '/contacto';
+  $buy = $m['price'] ? '/home/checkout?add=' . $m['key'] : '/contacto?modulo=' . $m['key'];
+  $label = $m['soon'] ? 'Em breve' : $kz($m['price']);
+  $act = $m['price'] ? 'Comprar agora' : ($m['soon'] ? 'Avisem-me quando abrir' : 'Pedir preço');
   $cartBtn = fn ($cls = '') => $m['price'] ? '<button type="button" class="btn big ghost addcart-inline ' . $cls . '" data-key="' . $m['key'] . '" data-name="' . e($m['name']) . '" data-price="' . (float) $m['price'] . '"><span class="a-add">+ Adicionar ao carrinho</span><span class="a-in">✓ No carrinho</span></button>' : '';
 @endphp
 
@@ -17,12 +19,12 @@
       <span class="eyebrow">{{ $m['catName'] }}</span>
       <h1><span class="ico big g-{{ $m['cat'] }}">{!! $icon($m['icon']) !!}</span> {{ $m['name'] }}</h1>
       <p class="lead">{{ $m['tag'] }}</p>
-      <div class="priceline"><strong>{{ $kz($m['price']) }}</strong><span>Pagamento por IBAN · fatura-recibo incluída</span></div>
-      <div class="hero-cta"><a class="btn big" href="{{ $buy }}">{{ $m['price'] ? 'Comprar agora' : 'Pedir informação' }}</a>{!! $cartBtn() !!}</div>
+      <div class="priceline"><strong>{{ $label }}</strong><span>Pagamento por IBAN · comprovativo por email</span></div>
+      <div class="hero-cta"><a class="btn big" href="{{ $buy }}">{{ $act }}</a>{!! $cartBtn() !!}</div>
     </div>
     <div class="hero-vis single reveal" style="--rd:.15s"><div class="float f1">
       @if (count($m['images']))<div class="mock shot"><img src="/home-img/{{ $m['images'][0]->id }}" alt="{{ $m['name'] }}"></div>
-      @else @include('site.partials.mock', ['type' => $m['mock'], 'name' => $m['name']])@endif
+      @else @include('site.partials.mock', ['type' => $m['mock'], 'name' => $m['name']])<p class="illus">Ilustração do módulo, não é uma captura do sistema.</p>@endif
     </div></div>
   </div>
 </section>
@@ -69,7 +71,7 @@
       <article class="mcard reveal" style="--rd:{{ ($loop->index % 3) * .08 }}s">
         <div class="mc-top"><span class="ico g-{{ $o['cat'] }}">{!! $icon($o['icon']) !!}</span><span class="tagc">{{ $o['catName'] }}</span></div>
         <h3><a class="stretch" href="/home/{{ $o['key'] }}">{{ $o['name'] }}</a></h3><p>{{ $o['tag'] }}</p>
-        <div class="mc-foot"><strong>{{ $kz($o['price']) }}</strong><span class="more">Ver →</span></div>
+        <div class="mc-foot"><strong>{{ $o['soon'] ? 'Em breve' : $kz($o['price']) }}</strong><span class="more">Ver →</span></div>
         @if ($o['price'])<button type="button" class="addcart" data-key="{{ $o['key'] }}" data-name="{{ $o['name'] }}" data-price="{{ (float) $o['price'] }}"><span class="a-add">+ Carrinho</span><span class="a-in">✓ No carrinho</span></button>@endif
       </article>
       @endforeach
@@ -77,5 +79,5 @@
   </div>
 </section>
 
-<div class="sticky-buy" id="sbuy"><div class="wrap"><span><strong>{{ $m['name'] }}</strong> · {{ $kz($m['price']) }}</span><span class="sb-act">{!! $cartBtn('sm') !!}<a class="btn" href="{{ $buy }}">{{ $m['price'] ? 'Comprar agora' : 'Pedir informação' }}</a></span></div></div>
+<div class="sticky-buy" id="sbuy"><div class="wrap"><span><strong>{{ $m['name'] }}</strong> · {{ $label }}</span><span class="sb-act">{!! $cartBtn('sm') !!}<a class="btn" href="{{ $buy }}">{{ $act }}</a></span></div></div>
 @endsection

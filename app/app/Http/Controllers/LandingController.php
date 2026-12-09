@@ -29,12 +29,27 @@ class LandingController extends Controller
         return view('site.checkout', ['mods' => $mods, 'priced' => collect($mods)->filter(fn ($m) => $m['price'])->map(fn ($m) => ['name' => $m['name'], 'price' => (float) $m['price']])->all()]);
     }
 
+    /** Teste grátis: formulário de cadastro da empresa. */
+    public function trial()
+    {
+        return view('site.trial', ['mods' => SiteModules::all()]);
+    }
+
     /** Passo final: dados de pagamento por IBAN e envio do comprovativo. Acede-se só com o link (token) enviado por email. */
     public function payment(string $token)
     {
         $o = DB::table('module_orders')->where('payTokenHash', hash('sha256', $token))->first() ?? abort(404);
         return view('site.payment', ['mods' => SiteModules::all(), 'o' => $o, 'items' => json_decode($o->items, true) ?: [], 'pay' => \App\Services\Store::payment(),
-            'token' => $token, 'hasProof' => (bool) $o->proofPath]);
+            'token' => $token, 'hasProof' => (bool) $o->proofPath,
+            'qr' => ($pay = \App\Services\Store::payment())['iban'] !== '' ? \App\Services\Invoice::qrSvg(\App\Services\Invoice::payQrText($o, $pay), 168) : '']);
+    }
+
+    /** Proforma em PDF (com QR dos dados de transferência) para encomendas ainda por pagar. Acesso só com o token. */
+    public function proforma(string $token)
+    {
+        $o = DB::table('module_orders')->where('payTokenHash', hash('sha256', $token))->first() ?? abort(404);
+        abort_unless(in_array($o->status, ['PENDENTE', 'COMPROVATIVO'], true), 404);
+        return response(\App\Services\Invoice::proformaPdf($o), 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'inline; filename="proforma-' . $o->reference . '.pdf"', 'X-Content-Type-Options' => 'nosniff']);
     }
 
     /** Imagem enviada pelo super admin (ficam fora da pasta pública; servidas só como imagem). */
@@ -47,7 +62,7 @@ class LandingController extends Controller
 
     public function sitemap()
     {
-        $urls = array_merge([url('/home')], array_map(fn ($k) => url('/home/' . $k), array_keys(SiteModules::all())));
+        $urls = array_merge([url('/home'), url('/home/termos'), url('/home/privacidade')], array_map(fn ($k) => url('/home/' . $k), array_keys(SiteModules::all())));
         $xml = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . implode('', array_map(fn ($u) => '<url><loc>' . e($u) . '</loc></url>', $urls)) . '</urlset>';
         return response($xml, 200, ['Content-Type' => 'application/xml']);
     }

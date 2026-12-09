@@ -64,13 +64,15 @@
       .then(function (x) {
         if (x.ok && x.d.token) {
           try { localStorage.removeItem('ms_cart'); } catch (e) { /* ignorar */ }
-          location.href = '/home/pagamento/' + x.d.token;
+          // Conversão para o Meta Pixel (conta criada). Pequeno atraso para o evento sair antes da navegação.
+          try { if (window.fbq) window.fbq('track', 'Lead', { content_name: 'checkout' }); } catch (e) { /* ignorar */ }
+          setTimeout(function () { location.href = '/home/pagamento/' + x.d.token; }, 300);
           return;
         }
-        showErr(x.d.error || 'Não foi possível concluir. Tente novamente.');
-        btn.disabled = false; btn.textContent = 'Finalizar pagamento';
+        showErr(x.d.error || x.d.message || 'Não foi possível concluir. Tente novamente.');
+        btn.disabled = false; btn.textContent = 'Criar conta e ver o IBAN';
       })
-      .catch(function () { showErr('Sem ligação. Verifique a internet e tente novamente.'); btn.disabled = false; btn.textContent = 'Finalizar pagamento'; });
+      .catch(function () { showErr('Sem ligação. Verifique a internet e tente novamente.'); btn.disabled = false; btn.textContent = 'Criar conta e ver o IBAN'; });
   });
   render();
 })();

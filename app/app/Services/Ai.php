@@ -22,6 +22,9 @@ class Ai
 
     public static function configured(): bool { return (bool) (env('GEMINI_API_KEY') ?: env('ANTHROPIC_API_KEY')); }
 
+    /** A pesquisa na internet (usada pela Prospecção IA) só existe com a chave Gemini. */
+    public static function searchConfigured(): bool { return (bool) env('GEMINI_API_KEY'); }
+
     public static function ask(string $agent, string $question, array $snap, $user): string
     {
         if (!self::configured()) return self::NOT_CONFIGURED;
@@ -49,7 +52,7 @@ class Ai
     public static function grounded(string $system, string $text): array
     {
         if (!env('GEMINI_API_KEY')) return ['error' => 'A pesquisa na internet requer GEMINI_API_KEY no .env.'];
-        $models = array_unique([env('GEMINI_MODEL', 'gemini-2.5-flash'), 'gemini-2.0-flash']);
+        $models = array_unique([env('GEMINI_MODEL', 'gemini-3.5-flash-lite'), 'gemini-3.1-flash-lite']);
         $last = self::FAIL;
         foreach ($models as $model) {
             try {
@@ -61,7 +64,7 @@ class Ai
                         'tools' => [['google_search' => (object) []]],
                     ]);
             } catch (\Throwable $e) { continue; }
-            if (in_array($res->status(), [429, 500, 503])) { $last = 'O assistente está sobrecarregado. Tente novamente dentro de instantes.'; continue; }
+            if (in_array($res->status(), [404, 429, 500, 503])) { $last = 'O assistente está sobrecarregado. Tente novamente dentro de instantes.'; continue; }
             if (in_array($res->status(), [400, 403])) return ['error' => 'Chave da API Gemini inválida ou sem permissão.'];
             if (!$res->ok()) return ['error' => self::FAIL];
             if ($res->json('promptFeedback.blockReason')) return ['error' => 'Não consegui responder a este pedido.'];
@@ -98,7 +101,7 @@ class Ai
 
     private static function gemini(string $system, string $text, int $max): string
     {
-        $models = array_unique([env('GEMINI_MODEL', 'gemini-2.5-flash'), 'gemini-2.0-flash']);
+        $models = array_unique([env('GEMINI_MODEL', 'gemini-3.5-flash-lite'), 'gemini-3.1-flash-lite']);
         foreach ($models as $model) {
             try {
                 $res = Http::timeout(25)->withHeaders(['x-goog-api-key' => env('GEMINI_API_KEY')])
@@ -108,7 +111,7 @@ class Ai
                         'generationConfig' => ['maxOutputTokens' => $max, 'temperature' => 0.4],
                     ]);
             } catch (\Throwable $e) { continue; }
-            if (in_array($res->status(), [429, 500, 503])) continue;
+            if (in_array($res->status(), [404, 429, 500, 503])) continue;
             if (in_array($res->status(), [400, 403])) return 'Chave da API Gemini inválida ou sem permissão.';
             if (!$res->ok()) return self::FAIL;
             if ($res->json('promptFeedback.blockReason')) return 'Não consegui responder a este pedido.';

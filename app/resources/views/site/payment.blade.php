@@ -8,7 +8,7 @@
   <div class="blob b1"></div><div class="blob b2"></div>
   <div class="wrap">
     <h1>Pagamento da encomenda {{ $o->reference }}</h1>
-    <ol class="stepper"><li class="done"><b>✓</b> Pagamento</li><li class="done"><b>✓</b> Dados da empresa</li><li class="{{ $o->status === 'PAGO' ? 'done' : 'on' }}"><b>3</b> Transferência</li></ol>
+    <ol class="stepper"><li class="done"><b>✓</b> Carrinho</li><li class="done"><b>✓</b> Empresa</li><li class="{{ $o->status === 'PAGO' ? 'done' : 'on' }}"><b>3</b> Transferência</li></ol>
   </div>
 </section>
 
@@ -29,10 +29,13 @@
           <div class="prow"><span>{{ $l }}</span><b>{{ $v ?: '—' }}</b>@if ($v)<button type="button" class="cp" data-copy="{{ $l === 'Valor' ? number_format((float) $o->total, 2, '.', '') : $v }}">Copiar</button>@endif</div>
           @endforeach
         </div>
+        @if ($qr)
+        <div class="payqr"><div class="q">{!! $qr !!}</div><div><b>QR com os dados da transferência</b><p class="sub">Aponte a câmara para ver banco, IBAN, valor e referência. Não é um QR Multicaixa: a transferência faz-se no seu banco.</p><a class="btn ghost" target="_blank" rel="noopener" href="/home/pagamento/{{ $token }}/proforma">Baixar proforma (PDF)</a></div></div>
+        @endif
         @if ($pay['instructions'])<p class="sub">{{ $pay['instructions'] }}</p>@endif
         <h2>Envie o comprovativo</h2>
         @if ($o->status === 'COMPROVATIVO')<div class="note ok"><b>Comprovativo recebido.</b><p>Estamos a confirmar o pagamento. Receberá um email assim que estiver confirmado. Pode substituir o comprovativo abaixo, se necessário.</p></div>@endif
-        <div class="upl"><label class="btn big" id="upLabel">{{ $o->status === 'COMPROVATIVO' ? 'Substituir comprovativo' : 'Escolher comprovativo' }}<input type="file" id="proof" accept=".pdf,.jpg,.jpeg,.png" hidden></label><small>PDF, JPG ou PNG até 5 MB.</small></div>
+        <div class="upl"><label class="btn big" id="upLabel">{{ $o->status === 'COMPROVATIVO' ? 'Substituir comprovativo' : 'Escolher comprovativo' }}<input type="file" id="proof" accept=".pdf,.jpg,.jpeg,.png"></label><small>PDF, JPG ou PNG até 5 MB.</small></div>
         <div class="err" id="upMsg" role="status" hidden></div>
       @endif
     </div>

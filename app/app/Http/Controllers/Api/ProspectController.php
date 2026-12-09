@@ -16,7 +16,7 @@ class ProspectController extends Controller
 {
     private const DEFAULT_OFFER = [
         'CRM e funil comercial: pipeline, follow-ups, score de prioridade e rascunhos de abordagem com IA.',
-        'Facturação certificada AGT: facturas, recibos, notas de crédito, SAF-T e envio automático por WhatsApp/email.',
+        'Facturação (ainda não validada pela AGT): facturas, recibos, notas de crédito e envio ao cliente por WhatsApp/email.',
         'Contabilidade e Financeiro: plano de contas, lançamentos automáticos, caixa, cobranças e despesas com aprovação.',
         'Projectos e Operações: prazos, riscos, dependências e processos com responsáveis.',
         'Pessoas: equipas, capacidade, sobrecarga e formação (Universidade).',

@@ -58,9 +58,9 @@ class Fiscal
         $ret = self::r2($net * $rt / 100);
         $cp = (self::TYPES[$type]['fisc'] ?? false) ? max(0, min(100, (float) ($o['cativoPct'] ?? 0))) : 0;
         $cativo = self::r2($tax * $cp / 100);
-        $total = self::r2($net + $tax - $ret);
+        $total = self::r2($net + $tax); // a retenção na fonte não altera o total do documento, só o valor a receber
         return ['rows' => $rows, 'sum' => self::r2($sum), 'disc' => self::r2($disc), 'gdisc' => self::r2($gd), 'net' => $net, 'tax' => $tax, 'ret' => $ret,
-            'total' => $total, 'by' => $by, 'cativo' => $cativo, 'cativoPct' => $cp, 'recv' => self::r2($total - $cativo),
+            'total' => $total, 'by' => $by, 'cativo' => $cativo, 'cativoPct' => $cp, 'recv' => self::r2($total - $ret - $cativo),
             'sg' => (self::TYPES[$type]['neg'] ?? false) ? -1 : 1];
     }
 
@@ -118,29 +118,25 @@ class Fiscal
         return hash('sha256', self::signedText($date, $number, $total, $prevHash));
     }
 
-    /** Devolve os números dos documentos (mesmo tipo) cuja ligação ou hash não confere. */
+    /**
+     * Devolve os números dos documentos (mesma empresa e tipo) que não conferem. Documentos antigos (sem systemEntryDate)
+     * usam o hash encadeado original; os actuais encadeiam, por série, a assinatura do anterior.
+     */
     public static function auditChain($docs): array
     {
-        $bad = []; $prev = null;
+        $bad = []; $legacy = null; $last = [];
         foreach (collect($docs)->sortBy('eseq') as $d) {
-            $pe = $prev ? $prev->hash : '0';
-            $exp = self::docHash($d->issueDate, $d->docNumber, $d->grossTotal ?? $d->amount, $pe);
-            if ($d->prevHash !== $pe || $d->hash !== $exp) $bad[] = $d->docNumber;
-            $prev = $d;
+            if (!$d->systemEntryDate) {
+                $pe = $legacy ? $legacy->hash : '0';
+                if ($d->prevHash !== $pe || $d->hash !== self::docHash($d->issueDate, $d->docNumber, $d->grossTotal ?? $d->amount, $pe)) $bad[] = $d->docNumber;
+                $legacy = $d;
+                continue;
+            }
+            $msg = Signing::message($d, $d->docNumber, $last[$d->serie] ?? '');
+            if ($d->hash !== hash('sha256', $msg) || ($d->signature && Signing::verify($msg, $d->signature) === false)) $bad[] = $d->docNumber;
+            $last[$d->serie] = $d->signature ?: $d->hash;
         }
         return $bad;
-    }
-
-    // ---------- assinatura RSA opcional (certificação AGT) ----------
-    public static function sign(string $text): ?array
-    {
-        $pem = env('SIGN_PRIVATE_KEY') ? str_replace('\n', "\n", env('SIGN_PRIVATE_KEY')) : (env('SIGN_PRIVATE_KEY_PATH') && is_file(env('SIGN_PRIVATE_KEY_PATH')) ? file_get_contents(env('SIGN_PRIVATE_KEY_PATH')) : null);
-        if (!$pem) return null;
-        $key = openssl_pkey_get_private($pem);
-        if (!$key) return null;
-        $algo = env('SIGN_ALGO', 'RSA-SHA256') === 'RSA-SHA1' ? OPENSSL_ALGO_SHA1 : OPENSSL_ALGO_SHA256;
-        openssl_sign($text, $sig, $key, $algo);
-        return ['signature' => base64_encode($sig), 'version' => env('SIGN_KEY_VERSION', '1')];
     }
 
     // ---------- calendário fiscal ----------

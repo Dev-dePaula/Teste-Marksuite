@@ -16,6 +16,13 @@
   window.addEventListener('scroll', onScroll, { passive: true });
   onScroll();
 
+  // ---------- menu do telemóvel ----------
+  var menu = $('#menu');
+  if (menu) {
+    document.addEventListener('click', function (e) { if (menu.open && (!menu.contains(e.target) || e.target.closest('a'))) menu.open = false; });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); } });
+  }
+
   // ---------- revelar ao rolar ----------
   $$('.grid,.feat,.steps').forEach(function(g){$$('.reveal',g).forEach(function(c,i){c.style.setProperty('--rd',(i%6)*0.08+'s');});});
   var els = $$('.reveal');
@@ -24,7 +31,8 @@
       entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
     }, { threshold: 0.12 });
     els.forEach(function (el) { io.observe(el); });
-  } else { els.forEach(function (el) { el.classList.add('in'); }); }
+    document.documentElement.classList.add('reveal-on');
+  }
 
   // ---------- filtros ----------
   var fil = $$('.fil');
@@ -37,8 +45,23 @@
     });
   });
 
+  // régua lateral com o progresso e a secção actual (só na home em grelha)
+  var secs = $$('[data-rail]');
+  if (secs.length) {
+    var rail = document.createElement('div'); rail.className = 'rail'; rail.setAttribute('aria-hidden', 'true');
+    for (var n = 0; n <= 20; n++) { var tick = document.createElement('i'); tick.style.top = (2 + n * 4.8) + '%'; if (n % 5 === 0) tick.className = 'l'; rail.appendChild(tick); }
+    var mark = document.createElement('b'), name = document.createElement('span'); rail.appendChild(mark); rail.appendChild(name); document.body.appendChild(rail);
+    var upd = function () {
+      var h = document.documentElement.scrollHeight - innerHeight, p = h > 0 ? Math.min(1, (window.scrollY || 0) / h) : 0, cur = secs[0];
+      secs.forEach(function (x) { if (x.getBoundingClientRect().top < innerHeight * 0.5) cur = x; });
+      mark.style.top = (2 + p * 94) + '%'; mark.textContent = ('00' + Math.round(p * 100)).slice(-3) + '%';
+      name.textContent = cur.getAttribute('data-rail');
+    };
+    window.addEventListener('scroll', upd, { passive: true }); window.addEventListener('resize', upd); upd();
+  }
+
   // inclinação 3D leve nos cartões (só com rato)
-  if (window.matchMedia && window.matchMedia('(hover:hover)').matches) {
+  if (!secs.length && window.matchMedia && window.matchMedia('(hover:hover)').matches) {
     $$('.mcard').forEach(function (c) {
       c.addEventListener('mousemove', function (e) {
         var r = c.getBoundingClientRect();

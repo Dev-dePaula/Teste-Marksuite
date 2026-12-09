@@ -46,6 +46,29 @@ class ModuleMail
             . "Encomenda {$ref}: " . number_format($total, 2, ',', '.') . " Kz, por transferência bancária (IBAN).\nPara ver os dados de pagamento e enviar o comprovativo:\n{$payUrl}\n\nEquipe MarkSuite");
     }
 
+    /** Teste grátis pedido na home: acesso + código de teste (o prazo de 7 dias só conta depois de o código ser inserido no 1.º acesso). */
+    public static function trialWelcome(string $to, string $name, string $company, string $username, string $password, string $code, int $days): void
+    {
+        $url = rtrim(config('app.url'), '/') . '/app/';
+        self::send($to, 'O seu teste grátis do MarkSuite: dados de acesso',
+            "Olá {$name},\n\nA conta de teste da empresa {$company} foi criada, com TODOS os módulos liberados por {$days} dias.\n\n"
+            . "  Utilizador: {$username} (ou o seu email)\n  Palavra-passe temporária: {$password}\n  CÓDIGO DE TESTE: {$code}\n\n"
+            . "Como entrar: abra {$url}, escreva o utilizador e a palavra-passe e, no campo \"Código de teste\", o código acima. "
+            . "O código só é pedido no primeiro acesso e é nesse momento que começam os {$days} dias. Terá de definir uma nova palavra-passe.\n\nEquipe MarkSuite");
+    }
+
+    /** Aviso do teste por email (empresas que não vieram pelo agente de WhatsApp): faltam 2 dias, falta 1 dia e vencimento. */
+    public static function trialNotice(string $to, string $name, string $company, string $kind, string $endsAt): bool
+    {
+        $buy = rtrim(config('app.url'), '/') . '/app/';
+        $msg = [
+            'd2' => ["Faltam 2 dias para o fim do seu teste MarkSuite", "O teste de {$company} termina em {$endsAt} (faltam 2 dias). Até lá tem todos os módulos liberados. Para continuar com os que precisa, escolha-os no menu Módulos: {$buy}"],
+            'd1' => ["Falta 1 dia para o fim do seu teste MarkSuite", "O teste de {$company} termina amanhã, {$endsAt}. Para não perder o acesso aos módulos, escolha os que precisa no menu Módulos: {$buy}"],
+            'd0' => ["O seu teste MarkSuite terminou", "O teste de {$company} terminou. Os seus dados estão guardados e continua a poder entrar, mas só com os módulos base. Para voltar a usar os restantes, escolha-os no menu Módulos: {$buy}"],
+        ][$kind];
+        return self::send($to, $msg[0], "Olá {$name},\n\n{$msg[1]}\n\nEquipe MarkSuite");
+    }
+
     /** Reenvio do link de pagamento (cliente voltou a pedir com o mesmo email). */
     public static function paymentLink(string $to, string $name, string $ref, float $total, string $payUrl): void
     {
@@ -57,8 +80,8 @@ class ModuleMail
     {
         $access = $firstAccess ? "\n\nO seu acesso já está libertado: entre em " . url('/app/') . " com o utilizador e a palavra-passe temporária que lhe enviámos no primeiro email (será pedido que defina uma nova)." : '';
         self::send($o->billEmail, "Pagamento confirmado — {$o->reference}",
-            "Olá,\n\nRecebemos o seu pagamento ({$o->reference}) e os módulos já estão activos. Em anexo segue a fatura-recibo {$invoiceNumber}.{$access}\n\nPara continuar sem interrupções, renove no menu Módulos antes da data de validade (a subscrição é mensal).\n\nEquipe MarkSuite",
-            ['data' => $pdf, 'name' => 'Fatura-' . preg_replace('/[^\w-]+/', '-', $invoiceNumber) . '.pdf']);
+            "Olá,\n\nRecebemos o seu pagamento ({$o->reference}) e os módulos já estão activos. Em anexo segue o comprovativo de pagamento {$invoiceNumber} (documento sem valor fiscal: o MarkSuite ainda não está validado pela AGT).{$access}\n\nPara continuar sem interrupções, renove no menu Módulos antes da data de validade (a subscrição é mensal).\n\nEquipe MarkSuite",
+            ['data' => $pdf, 'name' => 'Comprovativo-' .preg_replace('/[^\w-]+/', '-', $invoiceNumber) . '.pdf']);
     }
 
     public static function rejected(object $o, ?string $note): void

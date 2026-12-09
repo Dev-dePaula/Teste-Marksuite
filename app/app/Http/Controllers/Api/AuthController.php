@@ -34,6 +34,7 @@ class AuthController extends Controller
             'mustChangePassword' => (bool) $u->mustChangePassword,
             'tenant' => ['id' => $u->tenantId, 'name' => $u->tenant?->name, 'plan' => $u->tenant?->plan, 'trialEndsAt' => $u->tenant?->trialEndsAt,
                 'trialExpired' => $u->tenant ? TenantContext::trialExpired($u->tenant) : false,
+                'trialDaysLeft' => $u->tenant?->plan === 'teste' && $u->tenant->trialEndsAt?->isFuture() ? (int) now()->startOfDay()->diffInDays($u->tenant->trialEndsAt->copy()->startOfDay()) : null,
                 'modules' => array_merge(\App\Support\Modules::BASE, \App\Support\Modules::of($u->tenant))]];
     }
 
@@ -62,7 +63,7 @@ class AuthController extends Controller
 
     public function login(Request $r)
     {
-        $d = $r->validate(['username' => 'required|string|max:190', 'password' => 'required|string|max:200', 'code' => 'sometimes|nullable|string|max:20']);
+        $d = $r->validate(['username' => 'required|string|max:190', 'password' => 'required|string|max:200', 'code' => 'sometimes|nullable|string|max:20', 'trialCode' => 'sometimes|nullable|string|max:20']);
         $login = strtolower(trim($d['username']));
         $u = User::where('username', $login)->orWhere('email', $login)->first();
 
@@ -85,11 +86,28 @@ class AuthController extends Controller
             Monitor::activity($r, 'LOGIN_FAIL', $u, $login, $u?->tenantId);
             Security::event('LOGIN_FALHA', $r->ip(), $login);
             Security::strike($r, 'login', 12, 15, 60);
+            // E-mail sem cadastro: convida a pedir o teste grátis. (Decisão do negócio; o limite de tentativas por IP trava a enumeração em massa.)
+            if (!$u) return response()->json(['error' => 'Não encontrámos nenhum cadastro com estes dados. Faça o seu cadastro e teste o MarkSuite grátis por ' . (int) config('marksuite.trial_days', 7) . ' dias.', 'code' => 'NOT_REGISTERED'], 401);
             return response()->json(['error' => 'Credenciais inválidas.'], 401);
         }
         if (!$u->tenant?->active) return response()->json(['error' => 'Conta suspensa. Contacte o suporte.'], 403);
         // Empresa criada pelo checkout: só entra depois de o pagamento ser confirmado.
         if ($u->tenant->pendingPayment) return response()->json(['error' => 'O acesso é libertado assim que o seu pagamento for confirmado. Enviámos-lhe um email com os detalhes.', 'code' => 'PAYMENT_PENDING'], 403);
+
+        // Teste grátis ainda não activado: no primeiro acesso é preciso o código de teste enviado por email; é aqui que os 7 dias começam.
+        if ($u->tenant->trialCodeHash) {
+            $tc = preg_replace('/\D+/', '', (string) ($d['trialCode'] ?? ''));
+            if ($tc === '') return response()->json(['error' => 'Insira o código de teste enviado para o seu email para activar o seu período de teste.', 'code' => 'TRIAL_CODE_REQUIRED', 'needTrialCode' => true], 403);
+            if (!hash_equals($u->tenant->trialCodeHash, \App\Http\Controllers\Api\PublicTrialController::codeHash($tc))) {
+                Security::event('TESTE_CODIGO_FALHA', $r->ip(), $login);
+                Security::strike($r, 'login', 12, 15, 60);
+                $n = $u->failedLogins + 1;
+                $u->forceFill(['failedLogins' => $n, 'lockedUntil' => $n >= 5 ? now()->addMinutes(15) : null])->save();
+                return response()->json(['error' => 'Código de teste inválido.', 'code' => 'TRIAL_CODE_INVALID', 'needTrialCode' => true], 401);
+            }
+            $u->tenant->forceFill(['trialEndsAt' => now()->addDays((int) config('marksuite.trial_days', 7)), 'trialActivatedAt' => now(), 'trialCodeHash' => null])->save();
+            Security::event('TESTE_ACTIVADO', $r->ip(), $login, "tenant {$u->tenantId}");
+        }
 
         if ($u->totpEnabled) {
             $code = trim((string) ($d['code'] ?? ''));

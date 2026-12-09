@@ -19,3 +19,8 @@ button.linklike{color:var(--blue);font-weight:600;font-size:12.5px}
 @media(max-width:900px){.hero .hero-logo{width:110px}}
 .form-logo{display:none}
 @media(max-width:900px){#login .form-logo{display:block;width:170px;margin:0 auto 22px}}
+
+/* Aviso do teste grátis (faltam 2 dias / 1 dia / terminou) */
+.trialbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 18px;font-size:14px;font-weight:600;border-bottom:1px solid #e5e7eb}
+.trialbar.warn{background:#fef3c7;color:#78350f}.trialbar.bad{background:#fee2e2;color:#7f1d1d}
+.trialbar button{border:0;border-radius:8px;padding:5px 12px;font-weight:700;cursor:pointer;background:#1d4ed8;color:#fff}

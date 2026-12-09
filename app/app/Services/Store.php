@@ -19,6 +19,11 @@ class Store
         return $out;
     }
 
+    public const UNAVAILABLE = ': ainda não está disponível para compra (em breve).';
+
+    /** Se o módulo se pode vender agora. A Prospecção IA depende por completo da pesquisa na internet. */
+    public static function available(string $module): bool { return $module !== 'prosp' || Ai::searchConfigured(); }
+
     public static function payment(): array
     {
         $rows = DB::table('platform_settings')->pluck('value', 'key');
@@ -27,9 +32,9 @@ class Store
         return $p;
     }
 
-    public const ISSUER = ['name' => 'Empresa emitente (nome)', 'nif' => 'NIF', 'address' => 'Morada', 'ivaNote' => 'Nota de IVA (aparece na fatura)'];
+    public const ISSUER = ['name' => 'Empresa emitente (nome)', 'nif' => 'NIF', 'address' => 'Morada', 'ivaNote' => 'Nota de IVA (aparece no comprovativo)'];
 
-    /** Dados do emitente da fatura-recibo. */
+    /** Dados do emitente do comprovativo de pagamento. */
     public static function issuer(): array
     {
         $rows = DB::table('platform_settings')->pluck('value', 'key');

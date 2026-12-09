@@ -33,29 +33,31 @@ const LAND = { reg: false, buy: false };
 
 function Login({ onLogin }) {
   const [mode, setMode] = useState('login');
-  const [f, setF] = useState({ username: '', password: '', companyName: '', name: '', email: '', code: '' });
+  const [f, setF] = useState({ username: '', password: '', companyName: '', name: '', email: '', code: '', trialCode: '' });
   const [need2fa, setNeed2fa] = useState(false);
+  const [needTrial, setNeedTrial] = useState(false); // 1.º acesso do teste grátis: pede o código enviado por email
+  const [noReg, setNoReg] = useState(false);          // email sem cadastro: convida a pedir o teste
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const reg = mode === 'register';
   const submit = async (e) => {
     e.preventDefault();
-    setBusy(true); setErr('');
+    setBusy(true); setErr(''); setNoReg(false);
     try {
       const r = reg
         ? await api.post('/auth/register', { companyName: f.companyName, name: f.name, email: f.email, password: f.password })
-        : await api.post('/auth/login', { username: f.username, password: f.password, ...(need2fa ? { code: f.code } : {}) });
+        : await api.post('/auth/login', { username: f.username, password: f.password, ...(need2fa ? { code: f.code } : {}), ...(needTrial ? { trialCode: f.trialCode } : {}) });
       setToken(r.token);
       onLogin(r.user);
-    } catch (x) { if (x.data?.need2fa) setNeed2fa(true); setErr(x.message); } finally { setBusy(false); }
+    } catch (x) { if (x.data?.need2fa) setNeed2fa(true); if (x.data?.needTrialCode) setNeedTrial(true); if (x.data?.code === 'NOT_REGISTERED') setNoReg(true); setErr(x.message); } finally { setBusy(false); }
   };
   return (
     <div id="login">
       <div className="side">
         <div className="bgimg" />
         <div>
-          <img className="logo-plate login-logo" src="/logo.png" alt="Marksuite" />
+          <img className="logo-plate login-logo" src="/logo.png?v=2" alt="Marksuite" />
           <h1>Ver → Compreender → Decidir → Executar.</h1>
           <p>Não é mais um software de gestão. É um sistema de comando empresarial com IA, onde CRM, projectos, pessoas, facturação e contabilidade são instrumentos do motor de decisão. Crie a conta da sua empresa e comece já.</p>
           <div className="caps">{[['SEE', 'Ver o negócio'], ['THINK', 'Interpretar'], ['DECIDE', 'Decidir'], ['ACT', 'Executar']].map(([a, b]) => <div key={a}><b>{a}</b><small>{b}</small></div>)}</div>
@@ -64,7 +66,7 @@ function Login({ onLogin }) {
       </div>
       <div className="form">
         <form onSubmit={submit}>
-          <img className="form-logo" src="/logo.png" alt="Marksuite" />
+          <img className="form-logo" src="/logo.png?v=2" alt="Marksuite" />
           <h2>{reg ? 'Criar a conta da sua empresa' : 'Iniciar sessão'}</h2>
           {reg && LAND.buy && <p className="hint" style={{ fontWeight: 600 }}>Crie a conta para continuar com a compra do módulo escolhido.</p>}
           <p className="hint">{reg ? (LAND.buy ? 'A sua empresa fica isolada das outras.' : 'A sua empresa fica isolada das outras. Depois de entrar, escolha os módulos no menu Módulos.') : 'Entre com o seu email (ou utilizador) e palavra-passe.'}</p>
@@ -76,8 +78,10 @@ function Login({ onLogin }) {
           {!reg && <div className="field"><label htmlFor="user">Email ou utilizador</label><input id="user" value={f.username} onChange={set('username')} autoComplete="username" required /></div>}
           <div className="field"><label htmlFor="pass">Palavra-passe{reg ? ' (mín. 10 caracteres, com letras e números)' : ''}</label><input id="pass" type="password" value={f.password} onChange={set('password')} autoComplete={reg ? 'new-password' : 'current-password'} required minLength={reg ? 10 : 1} /></div>
           {!reg && need2fa && <div className="field"><label htmlFor="code">Código de autenticação (ou código de recuperação)</label><input id="code" value={f.code} onChange={set('code')} autoComplete="one-time-code" inputMode="numeric" autoFocus required /></div>}
+          {!reg && needTrial && <div className="field"><label htmlFor="tcode">Código de teste (enviado para o seu email)</label><input id="tcode" value={f.trialCode} onChange={set('trialCode')} inputMode="numeric" autoComplete="one-time-code" maxLength={10} autoFocus required /><small className="hint">Só é pedido no primeiro acesso: é aqui que começam os 7 dias de teste.</small></div>}
           <button className="btn full" disabled={busy}>{busy ? 'Aguarde…' : reg ? 'Criar conta e entrar' : 'Entrar'}</button>
           <div className="login-err" role="alert">{err}</div>
+          {noReg && <a className="btn full" style={{ display: 'block', textAlign: 'center', marginTop: 10 }} href="/home/teste">Testar grátis por 7 dias</a>}
         </form>
       </div>
     </div>
@@ -94,13 +98,17 @@ function Shell({ user, onLogout }) {
   const allowed = user.tenant?.modules;
   const NAVX = NAV.filter(([id]) => !allowed || allowed.includes(id));
   const Page = (NAVX.find((n) => n[0] === page) || NAVX[0])[3];
+  const t = user.tenant || {};
+  const trialBar = t.plan !== 'teste' ? null
+    : t.trialExpired ? { kind: 'bad', text: 'O seu teste terminou. Continua a poder entrar, mas só com os módulos base.', cta: 'Escolher módulos' }
+    : (t.trialDaysLeft != null && t.trialDaysLeft <= 2) ? { kind: 'warn', text: t.trialDaysLeft <= 1 ? 'Falta 1 dia para o fim do seu teste grátis.' : 'Faltam 2 dias para o fim do seu teste grátis.', cta: 'Escolher módulos' } : null;
   const h = now.getHours();
   const greet = h < 12 ? 'Bom dia' : h < 19 ? 'Boa tarde' : 'Boa noite';
   const weekday = now.toLocaleDateString('pt-PT', { weekday: 'long' });
   return (
     <div id="app" className="on">
       <aside className={`side-nav ${open ? 'open' : ''}`}>
-        <div className="brand"><div className="logo-plate"><img src="/logo.png" alt="Marksuite" /></div></div>
+        <div className="brand"><div className="logo-plate"><img src="/logo.png?v=2" alt="Marksuite" /></div></div>
         <nav className="nav">
           {NAVX.filter(([id]) => id !== 'mon' || user.role === 'DIRECTOR_GERAL').map(([id, l, ic]) => (
             <button key={id} className={page === id ? 'active' : ''} onClick={() => go(id)}><Icon n={ic} size={18} />{l}</button>
@@ -115,6 +123,7 @@ function Shell({ user, onLogout }) {
           <div className="spacer" />
           <div className="pill"><div className="avatar">{initials(user.name)}</div><div><strong>{user.name}</strong><br /><small style={{ color: 'var(--muted)' }}>{ROLE_L[user.role]}</small></div></div>
         </header>
+        {trialBar && <div className={'trialbar ' + trialBar.kind} role="status">{trialBar.text} <button onClick={() => go('mod')}>{trialBar.cta}</button></div>}
         <main className="content">
           <Page user={user} go={go} greet={greet} now={now} weekday={weekday} toast={toast} />
         </main>
@@ -140,7 +149,7 @@ function ForcePassword({ user, onDone, onLogout }) {
     <div id="login">
       <div className="form" style={{ margin: 'auto' }}>
         <form onSubmit={submit}>
-          <img className="form-logo" src="/logo.png" alt="Marksuite" />
+          <img className="form-logo" src="/logo.png?v=2" alt="Marksuite" />
           <h2>Defina a sua palavra-passe</h2>
           <p className="hint">Olá, {user.name}. Por segurança, troque a palavra-passe temporária que recebeu por uma só sua (mín. 10 caracteres, com letras e números).</p>
           <div className="field"><label htmlFor="cur">Palavra-passe temporária</label><input id="cur" type="password" value={f.current} onChange={set('current')} autoComplete="current-password" required /></div>
@@ -150,23 +159,6 @@ function ForcePassword({ user, onDone, onLogout }) {
           <div className="login-err" role="alert">{err}</div>
           <p style={{ textAlign: 'center', marginTop: 14, fontSize: 13 }}><button type="button" style={{ color: 'var(--blue, #2563EB)', fontWeight: 600, padding: 0 }} onClick={onLogout}>Sair</button></p>
         </form>
-      </div>
-    </div>
-  );
-}
-
-// Teste gratuito terminado: a conta fica guardada, mas o acesso só volta com um plano pago
-function TrialEnded({ user, onLogout }) {
-  return (
-    <div id="login">
-      <div className="form" style={{ margin: 'auto' }}>
-        <div>
-          <img className="form-logo" src="/logo.png" alt="Marksuite" />
-          <h2>O seu teste terminou</h2>
-          <p className="hint">Olá, {user.name}. O período de teste de {user.tenant?.name} terminou. Os seus dados estão guardados: para continuar a usar o MarkSuite, fale com a nossa equipe e adquira o sistema.</p>
-          <p className="hint">Pode responder à nossa mensagem no WhatsApp com “Quero adquirir” e a equipe comercial entra em contacto consigo.</p>
-          <button className="btn full" onClick={onLogout}>Sair</button>
-        </div>
       </div>
     </div>
   );
@@ -200,7 +192,6 @@ function Root() {
   if (!user) return <Login onLogin={setUser} />;
   const out = () => { setToken(null); setUser(null); };
   if (user.mustChangePassword) return <ForcePassword user={user} onDone={setUser} onLogout={out} />;
-  if (user.tenant?.trialExpired) return <TrialEnded user={user} onLogout={out} />;
   return <Shell user={user} onLogout={() => { setToken(null); setUser(null); }} />;
 }
 

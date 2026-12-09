@@ -18,6 +18,7 @@
 <form method="post" action="/superadmin/empresas/{{ $t->id }}" class="bar">@csrf<input type="number" name="extend" min="1" max="365" value="30" style="width:80px"><button class="sec">Prolongar teste (dias)</button>
 <span class="mut">Termina: {{ $t->trialEndsAt ? \Carbon\Carbon::parse($t->trialEndsAt)->format('d/m/Y') : '–' }}</span></form>
 <form method="post" action="/superadmin/empresas/{{ $t->id }}">@csrf<input type="hidden" name="active" value="{{ $t->active ? 0 : 1 }}"><button class="{{ $t->active ? 'red' : '' }}">{{ $t->active ? 'Suspender empresa (termina sessões)' : 'Reactivar empresa' }}</button></form>
+<p>@include('superadmin.delete-tenant',['tid'=>$t->id,'tname'=>$t->name])</p>
 <p class="mut">Slug: {{ $t->slug }} · criada em {{ \Carbon\Carbon::parse($t->created_at)->format('d/m/Y H:i') }}</p></div>
 <div class="card"><h3>Utilizadores ({{ $users->count() }})</h3><div class="tw"><table><tr><th>Nome</th><th>Perfil</th><th>2FA</th><th></th></tr>
 @foreach ($users as $u)<tr><td>{{ $u->name }}{{ $u->isOwner ? ' ★' : '' }}<br><span class="mut">{{ $u->email }}</span></td><td>{{ $u->role }}</td><td>{{ $u->totpEnabled ? 'sim' : '–' }}</td>

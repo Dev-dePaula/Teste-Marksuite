@@ -17,14 +17,33 @@ function CompanyFiscal({ companies, canWrite, reload }) {
         {canWrite && <button className="btn" onClick={() => setForm(true)}>Editar</button>}
       </div>
       <div className="tablewrap"><table><tbody>
-        {[['Nome', c.name], ['NIF', c.nif], ['Morada', c.address], ['Email', c.email], ['Telefone', c.phone], ['Website', c.website], ['IBAN', c.iban], ['Regime de IVA', REGIMES.find((r) => r.v === (c.ivaRegime || 'geral'))?.l]].map(([k, v]) => <tr key={k}><td style={{ width: 180 }}><b>{k}</b></td><td>{v || <span style={{ color: '#DC2626' }}>por preencher</span>}</td></tr>)}
+        {[['Nome', c.name], ['NIF', c.nif], ['Morada', c.address], ['Cidade', c.city], ['Isenção de IVA', c.exemptionCode && `${c.exemptionCode} — ${c.exemptionReason || ''}`], ['Email', c.email], ['Telefone', c.phone], ['Website', c.website], ['IBAN', c.iban], ['Regime de IVA', REGIMES.find((r) => r.v === (c.ivaRegime || 'geral'))?.l]].map(([k, v]) => <tr key={k}><td style={{ width: 180 }}><b>{k}</b></td><td>{v || <span style={{ color: '#DC2626' }}>por preencher</span>}</td></tr>)}
       </tbody></table></div>
       {!c.nif && <p className="msg" style={{ marginTop: 10 }}>O NIF é obrigatório em todas as facturas (Dec. Pres. 71/25, art. 10.º).</p>}
       {form && <FormModal title={`Dados fiscais — ${c.name}`} onClose={() => setForm(false)}
-        fields={[{ k: 'nif', l: 'NIF', nullable: true }, { k: 'address', l: 'Morada', nullable: true }, { k: 'email', l: 'Email', type: 'email', nullable: true }, { k: 'phone', l: 'Telefone', nullable: true }, { k: 'website', l: 'Website', nullable: true }, { k: 'iban', l: 'IBAN', nullable: true },
+        fields={[{ k: 'nif', l: 'NIF', nullable: true }, { k: 'address', l: 'Morada', nullable: true }, { k: 'city', l: 'Cidade', nullable: true }, { k: 'exemptionCode', l: 'Código de isenção de IVA (ex.: M02, conforme a tabela da AGT)', nullable: true }, { k: 'exemptionReason', l: 'Motivo de isenção (texto da tabela da AGT)', nullable: true, wide: true }, { k: 'email', l: 'Email', type: 'email', nullable: true }, { k: 'phone', l: 'Telefone', nullable: true }, { k: 'website', l: 'Website', nullable: true }, { k: 'iban', l: 'IBAN', nullable: true },
           { k: 'ivaRegime', l: 'Regime de IVA', type: 'select', req: true, opts: REGIMES, def: c.ivaRegime || 'geral', wide: true }]}
-        initial={{ nif: c.nif || '', address: c.address || '', email: c.email || '', phone: c.phone || '', website: c.website || '', iban: c.iban || '', ivaRegime: c.ivaRegime || 'geral' }}
+        initial={{ nif: c.nif || '', address: c.address || '', city: c.city || '', exemptionCode: c.exemptionCode || '', exemptionReason: c.exemptionReason || '', email: c.email || '', phone: c.phone || '', website: c.website || '', iban: c.iban || '', ivaRegime: c.ivaRegime || 'geral' }}
         onSubmit={(v) => save(() => api.put(`/companies/${c.id}/fiscal`, v), 'Dados fiscais guardados.', reload)} />}
+    </div>
+  );
+}
+
+function SaftExport({ companies }) {
+  const day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const now = new Date();
+  const [v, setV] = useState({ companyId: companies[0]?.id || '', from: day(new Date(now.getFullYear(), now.getMonth(), 1)), to: day(now) });
+  const act = useAction();
+  const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
+  return (
+    <div className="panel" style={{ marginBottom: 14 }}>
+      <h3 style={{ marginTop: 0 }}>Ficheiro SAF-T (AO) de facturação</h3>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
+        {companies.length > 1 && <div className="field"><label htmlFor="sf_c">Empresa</label><select id="sf_c" value={v.companyId} onChange={set('companyId')}>{companies.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>}
+        <div className="field"><label htmlFor="sf_f">De</label><input id="sf_f" type="date" value={v.from} onChange={set('from')} /></div>
+        <div className="field"><label htmlFor="sf_t">Até</label><input id="sf_t" type="date" value={v.to} onChange={set('to')} /></div>
+        <button className="btn" disabled={!v.companyId} onClick={() => act(() => api.download(`/saft?${new URLSearchParams(v)}`, `SAFT-AO_${v.from}_${v.to}.xml`), 'Ficheiro SAF-T gerado.')}>Descarregar</button>
+      </div>
     </div>
   );
 }
@@ -110,5 +129,5 @@ function LateCharges({ canWrite }) {
 }
 
 export default function Config({ companies, canWrite, reloadCompanies }) {
-  return (<><CompanyFiscal companies={companies} canWrite={canWrite} reload={reloadCompanies} /><LateCharges canWrite={canWrite} /><Notifications canWrite={canWrite} /></>);
+  return (<><CompanyFiscal companies={companies} canWrite={canWrite} reload={reloadCompanies} />{canWrite && <SaftExport companies={companies} />}<LateCharges canWrite={canWrite} /><Notifications canWrite={canWrite} /></>);
 }

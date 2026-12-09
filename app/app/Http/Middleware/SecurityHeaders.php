@@ -14,8 +14,8 @@ class SecurityHeaders
         $h = $response->headers;
         $set = fn (string $k, string $v) => $h->has($k) ? null : $h->set($k, $v);
 
-        $set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-            . "font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob: https://www.youtube-nocookie.com; object-src 'none'; "
+        $set('Content-Security-Policy', "default-src 'self'; script-src 'self' https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            . "font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://www.facebook.com; connect-src 'self' https://www.facebook.com https://connect.facebook.net; frame-src 'self' blob: https://www.youtube-nocookie.com; object-src 'none'; "
             . "base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests");
         $set('X-Frame-Options', 'DENY');
         $set('X-Content-Type-Options', 'nosniff');

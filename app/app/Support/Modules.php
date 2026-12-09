@@ -46,8 +46,27 @@ class Modules
         return array_values(array_intersect(self::keys(), is_array($v) ? $v : []));
     }
 
-    /** Módulos activos da empresa (os de venda). `modules` nulo = todos. Os que têm validade e já expiraram deixam de estar activos. */
+    /** Teste grátis pedido na home, já activado com o código e dentro dos 7 dias: todos os módulos estão liberados. (Outras contas de teste mantêm os módulos que têm.) */
+    public static function trialActive($tenant): bool
+    {
+        return $tenant && $tenant->plan === 'teste' && $tenant->trialActivatedAt && $tenant->trialEndsAt && $tenant->trialEndsAt->isFuture();
+    }
+
+    /** Módulos que a empresa pode usar agora: durante o teste, todos; depois, só os comprados (e ainda válidos). */
     public static function of($tenant): array
+    {
+        if (self::trialActive($tenant)) return self::keys();
+        $list = self::purchased($tenant);
+        // Teste VENCIDO: só conta o que foi realmente comprado (com validade), nunca os módulos que vieram por omissão no cadastro.
+        if ($tenant && $tenant->plan === 'teste' && $tenant->trialEndsAt && $tenant->trialEndsAt->isPast()) {
+            $exp = $tenant->modulesExpiry ?? [];
+            $list = array_values(array_filter($list, fn ($k) => !empty($exp[$k])));
+        }
+        return $list;
+    }
+
+    /** Módulos contratados/comprados (sem contar o teste). `modules` nulo = todos. Os que já expiraram deixam de estar activos. */
+    public static function purchased($tenant): array
     {
         $m = $tenant?->modules;
         $list = $m === null ? self::keys() : self::clean($m);

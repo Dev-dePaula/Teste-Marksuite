@@ -103,7 +103,7 @@ class AgentTrialTest extends TestCase
         $this->signed(['companyName' => 'A'] + self::BODY)->assertStatus(400);
     }
 
-    public function test_teste_terminado_bloqueia_o_acesso_e_mostra_o_estado(): void
+    public function test_teste_terminado_entra_so_com_os_modulos_base(): void
     {
         $pw = $this->signed(self::BODY)->assertCreated()->json('password');
         $tok = $this->postJson('/api/auth/login', ['username' => 'paulo@neto.test', 'password' => $pw])->json('token');
@@ -113,8 +113,10 @@ class AgentTrialTest extends TestCase
 
         Tenant::first()->forceFill(['trialEndsAt' => now()->subMinute()])->save();
         $this->app['auth']->forgetGuards(); // no teste o guard guarda o utilizador entre pedidos; em produção cada pedido começa limpo
-        $this->getJson('/api/dashboard', $h)->assertStatus(403)->assertJsonPath('code', 'TRIAL_EXPIRED');
-        $this->getJson('/api/auth/me', $h)->assertOk()->assertJsonPath('tenant.trialExpired', true);
+        // já não bloqueia: a conta entra, mas só com os módulos base
+        $this->getJson('/api/dashboard', $h)->assertOk();
+        $me = $this->getJson('/api/auth/me', $h)->assertOk()->assertJsonPath('tenant.trialExpired', true);
+        $this->assertEqualsCanonicalizing(\App\Support\Modules::BASE, $me->json('tenant.modules'));
 
         Tenant::first()->forceFill(['plan' => 'basico'])->save(); // passou a plano pago: volta a funcionar
         $this->app['auth']->forgetGuards();

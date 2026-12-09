@@ -28,6 +28,41 @@ class SuperAdminTest extends TestCase
         $this->post('/superadmin/login', ['email' => 'dono@marksuite.test', 'password' => 'errada'])->assertSessionHasErrors('email');
     }
 
+    public function test_excluir_empresa_apaga_so_os_dados_dela_e_exige_o_nome(): void
+    {
+        $this->sa();
+        $a = $this->postJson('/api/auth/register', ['companyName' => 'Cliente A Lda', 'name' => 'Ana', 'email' => 'ana@a.test', 'password' => 'Segura12345x'])->assertSuccessful();
+        $this->postJson('/api/auth/register', ['companyName' => 'Cliente B Lda', 'name' => 'Beto', 'email' => 'beto@b.test', 'password' => 'Segura12345x'])->assertSuccessful();
+        $this->postJson('/api/feedback', ['type' => 'ELOGIO', 'rating' => 5, 'message' => 'Bom'], ['Authorization' => 'Bearer ' . $a->json('token')])->assertCreated();
+        $ta = DB::table('tenants')->where('name', 'Cliente A Lda')->value('id');
+        $tb = DB::table('tenants')->where('name', 'Cliente B Lda')->value('id');
+        DB::table('module_orders')->insert(['tenantId' => $ta, 'reference' => 'MS-00001', 'status' => 'PAGO', 'items' => '[]', 'total' => 100, 'billName' => 'Cliente A Lda', 'billNif' => '1', 'billEmail' => 'ana@a.test', 'billAddress' => 'x', 'payTokenHash' => str_repeat('a', 64), 'createdAt' => now(), 'updatedAt' => now()]);
+        $this->post('/superadmin/login', ['email' => 'dono@marksuite.test', 'password' => 'SenhaForte2026x']);
+
+        // a lista de utilizadores mostra a opção
+        $this->get('/superadmin/utilizadores')->assertOk()->assertSee('Excluir empresa')->assertSee('name="confirm"', false)->assertDontSee('onsubmit="var n=prompt', false); // CSP bloqueia JS inline
+
+        // nome errado: nada é excluído
+        $this->post("/superadmin/empresas/$ta/excluir", ['confirm' => 'Outro nome'])->assertSessionHas('err');
+        $this->assertSame(1, DB::table('tenants')->where('id', $ta)->count());
+        $this->post("/superadmin/empresas/$ta/excluir", [])->assertSessionHasErrors('confirm');
+        $this->assertSame('Escreva o nome exacto da empresa para confirmar a exclusão.', session('errors')->first('confirm'));
+
+        // nome certo: apaga a empresa A e os dados dela; B fica intacta
+        $this->post("/superadmin/empresas/$ta/excluir", ['confirm' => 'Cliente A Lda'])->assertRedirect('/superadmin/empresas')->assertSessionHas('ok');
+        $this->assertSame(0, DB::table('tenants')->where('id', $ta)->count());
+        foreach (['users', 'companies', 'feedbacks', 'settings'] as $tbl) $this->assertSame(0, DB::table($tbl)->where('tenantId', $ta)->count(), $tbl);
+        $this->assertSame(1, DB::table('tenants')->where('id', $tb)->count());
+        $this->assertGreaterThan(0, DB::table('users')->where('tenantId', $tb)->count());
+
+        // login do cliente excluído deixa de funcionar; encomenda paga continua visível
+        $this->postJson('/api/auth/login', ['username' => 'ana@a.test', 'password' => 'Segura12345x'])->assertStatus(401);
+        $this->assertSame(1, DB::table('module_orders')->where('tenantId', $ta)->count());
+        $oid = DB::table('module_orders')->value('id');
+        $this->get('/superadmin/encomendas')->assertOk()->assertSee('MS-00001')->assertSee('empresa excluída');
+        $this->get("/superadmin/encomendas/$oid")->assertOk()->assertSee('empresa excluída');
+        $this->assertSame(1, DB::table('security_events')->where('type', 'SA_EMPRESA_EXCLUIDA')->count());
+    }
     public function test_super_admin_gere_empresas_utilizadores_leads_e_feedbacks(): void
     {
         $this->sa();

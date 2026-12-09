@@ -16,7 +16,7 @@ class TrialNotices
     /** Qual aviso deve sair agora para esta empresa (ou null). $now permite testar. */
     public static function due(Tenant $t, ?Carbon $now = null): ?string
     {
-        if ($t->plan !== 'teste' || !$t->active || !$t->agentChat || !$t->trialEndsAt) return null;
+        if ($t->plan !== 'teste' || !$t->active || !$t->trialEndsAt) return null;
         $tz = config('marksuite.timezone');
         $now = ($now ?? now())->copy()->setTimezone($tz);
         $days = (int) $now->copy()->startOfDay()->diffInDays($t->trialEndsAt->copy()->setTimezone($tz)->startOfDay(), false); // dias de calendário até ao fim
@@ -38,10 +38,16 @@ class TrialNotices
         $out = ['enviados' => 0, 'falhas' => 0];
         if (!$force && !self::businessHours($now)) return $out;
         $loginUrl = config('marksuite.agent.login_url') ?: rtrim(config('app.url'), '/') . '/app/';
-        foreach (Tenant::where('plan', 'teste')->where('active', true)->whereNotNull('agentChat')->get() as $t) {
+        foreach (Tenant::where('plan', 'teste')->where('active', true)->whereNotNull('trialEndsAt')->get() as $t) {
             $kind = self::due($t, $now);
             if (!$kind) continue;
             $ends = $t->trialEndsAt->copy()->setTimezone(config('marksuite.timezone'));
+            if (!$t->agentChat) { // cadastro pela home: aviso por email ao responsável da conta
+                $owner = \App\Models\User::where('tenantId', $t->id)->where('isOwner', true)->first();
+                $ok = $owner && ModuleMail::trialNotice($owner->email, $owner->name, $t->name, $kind, $ends->format('d/m/Y'));
+                if ($ok) { $t->forceFill([self::KINDS[$kind] => now()])->save(); $out['enviados']++; } else $out['falhas']++;
+                continue;
+            }
             $ok = AgentNotifier::trialNotice([
                 'chatPhone' => $t->agentChat, 'kind' => $kind, 'company' => $t->name, 'endsAt' => $ends->format('d/m/Y'),
                 'daysLeft' => ['d2' => 2, 'd1' => 1, 'd0' => 0][$kind], 'loginUrl' => $loginUrl,

@@ -26,7 +26,18 @@ class LandingTest extends TestCase
         $r->assertSee('/home/fat', false)->assertSee('data-key="fat"', false)->assertSee('id="cart"', false);
         $this->assertSame(1, substr_count($r->getContent(), 'class="addcart"')); // só módulos com preço vão ao carrinho
         $this->assertStringNotContainsString('<script>', $r->getContent()); // CSP: sem scripts inline
-        $this->get('/home/crm')->assertOk()->assertSee('Pedir informação');
+        $this->get('/home/crm')->assertOk()->assertSee('Pedir preço');
+    }
+
+    public function test_home_nao_promete_validade_fiscal_nem_ia_por_configurar(): void
+    {
+        if (\App\Services\Ai::configured()) $this->markTestSkipped('Há chave de IA neste ambiente.');
+        DB::table('module_prices')->insert(['module' => 'prosp', 'price' => 10000]);
+        $this->get('/home')->assertOk()->assertSee('ainda não está validado pela AGT')->assertSee('Em breve')
+            ->assertDontSee('Fatura-recibo')->assertDontSee('Conformidade AGT')->assertDontSee('data-key="prosp"', false);
+        $this->get('/home/prosp')->assertOk()->assertSee('Avisem-me quando abrir')->assertDontSee('/home/checkout?add=prosp', false);
+        $this->get('/home/crm')->assertOk()->assertDontSee('Propostas com IA')->assertSee('/contacto?modulo=crm', false);
+        $this->get('/contacto?modulo=crm')->assertOk()->assertSee('Quero saber o preço do módulo Comercial (CRM).');
     }
 
     public function test_pagina_do_modulo_tem_funcionalidades_compra_e_carrinho(): void

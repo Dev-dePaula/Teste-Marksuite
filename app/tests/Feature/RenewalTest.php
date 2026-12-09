@@ -34,12 +34,12 @@ class RenewalTest extends TestCase
 
         $this->post('/superadmin/login', ['email' => 'dono@marksuite.test', 'password' => 'SenhaForte2026x']);
         $this->post('/superadmin/encomendas/' . $o->json('id'), ['action' => 'confirm'])->assertRedirect();
-        $this->assertSame($before + 2, $this->mails(), 'fatura enviada ao cliente');
+        $this->assertSame($before + 2, $this->mails(), 'comprovativo de pagamento enviado ao cliente');
 
         $t = Tenant::first();
         $this->assertTrue($t->modulesExpiry['fat'] >= now()->addMonth()->subMinute()->toDateTimeString());
         $row = DB::table('module_orders')->first();
-        $this->assertMatchesRegularExpression('/^FR \d{4}\/00001$/', $row->invoiceNumber);
+        $this->assertMatchesRegularExpression('/^CP \d{4}\/00001$/', $row->invoiceNumber);
 
         $this->app['auth']->forgetGuards();
         $pdf = $this->get('/api/store/orders/' . $row->id . '/invoice', $h)->assertOk();
@@ -52,7 +52,7 @@ class RenewalTest extends TestCase
         $r = $this->postJson('/api/store/orders', $body, $h)->assertCreated();
         $this->post('/superadmin/encomendas/' . $r->json('id'), ['action' => 'confirm'])->assertRedirect();
         $this->assertGreaterThan(now()->addDays(38)->toDateTimeString(), Tenant::first()->modulesExpiry['fat']);
-        $this->assertSame('FR ' . now()->year . '/00002', DB::table('module_orders')->where('id', $r->json('id'))->value('invoiceNumber'));
+        $this->assertSame('CP ' . now()->year . '/00002', DB::table('module_orders')->where('id', $r->json('id'))->value('invoiceNumber'));
     }
 
     public function test_modulo_expirado_bloqueia_e_avisos_saem_uma_so_vez(): void

@@ -6,6 +6,7 @@
 <div class="cols">
 <div class="card"><h3>Preço de cada módulo (Kwanzas)</h3>
 <p class="mut">Um módulo sem preço aparece ao cliente como "Preço por definir" e não pode ser comprado.</p>
+@if (!\App\Services\Store::available('prosp'))<p class="warn">A Prospecção IA aparece como "Em breve" e não se vende, mesmo com preço, enquanto não houver GEMINI_API_KEY no servidor.</p>@endif
 <div class="tw"><table><tr><th>Módulo</th><th>Preço (Kz)</th></tr>
 @foreach ($catalog as $k => $label)<tr><td>{{ $label }}</td><td><input type="number" step="0.01" min="0" name="price[{{ $k }}]" value="{{ old('price.'.$k, $prices[$k]) }}" placeholder="por definir" style="width:160px"> Kz</td></tr>@endforeach</table></div></div>
 <div class="card"><h3>Conta que recebe os pagamentos (IBAN)</h3>
@@ -16,8 +17,8 @@
 <p>Instruções (opcional)<br><textarea name="instructions" rows="3" maxlength="600">{{ old('instructions', $pay['instructions']) }}</textarea></p>
 @if ($pay['iban'] === '')<p class="warn">Sem IBAN configurado, os clientes não conseguem finalizar compras.</p>@endif
 </div>
-<div class="card"><h3>Dados do emitente da fatura-recibo</h3>
-<p class="mut">Aparecem na fatura enviada ao cliente quando você confirma um pagamento.</p>
+<div class="card"><h3>Dados do emitente do comprovativo de pagamento</h3>
+<p class="mut">Aparecem no comprovativo enviado ao cliente quando você confirma um pagamento. Não é um documento fiscal.</p>
 <p>Nome da empresa<br><input name="issuer_name" value="{{ old('issuer_name', $issuer['name']) }}" maxlength="160" style="width:100%"></p>
 <p>NIF<br><input name="issuer_nif" value="{{ old('issuer_nif', $issuer['nif']) }}" maxlength="30" style="width:100%"></p>
 <p>Morada<br><input name="issuer_address" value="{{ old('issuer_address', $issuer['address']) }}" maxlength="250" style="width:100%"></p>

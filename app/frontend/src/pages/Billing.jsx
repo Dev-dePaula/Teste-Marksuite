@@ -62,7 +62,7 @@ export default function Billing({ user }) {
 
   return (
     <>
-      <PageHead title="Faturação" sub="Documentos fiscais, recibos, despesas e fornecedores — cada operação gera o lançamento contabilístico, o IVA e avisa o cliente por WhatsApp e email">
+      <PageHead title="Faturação" sub="Facturas, recibos, despesas e fornecedores — cada operação gera o lançamento contabilístico, o IVA e avisa o cliente por WhatsApp e email. Software ainda não validado pela AGT: os documentos não têm valor fiscal.">
         {w && ready && <button className="btn" onClick={() => newDoc('FT')}>+ Nova factura</button>}
       </PageHead>
 

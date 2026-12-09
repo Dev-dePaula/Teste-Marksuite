@@ -12,6 +12,7 @@ Route::post('/auth/login', [AuthController::class, 'login'])->middleware('thrott
 Route::post('/agent/trial', [AgentController::class, 'createTrial'])->middleware(['throttle:20,60', 'agent.sig']);
 // Checkout da landing (sem login): cria a empresa BLOQUEADA + encomenda; comprovativo por link com token.
 Route::post('/public/checkout', [\App\Http\Controllers\Api\PublicStoreController::class, 'checkout'])->middleware('throttle:6,60');
+Route::post('/public/trial', [\App\Http\Controllers\Api\PublicTrialController::class, 'start'])->middleware('throttle:5,60');
 Route::post('/public/orders/{token}/proof', [\App\Http\Controllers\Api\PublicStoreController::class, 'proof'])->middleware('throttle:20,60')->where('token', '[a-f0-9]{48}');
 Route::post('/public/lead', [\App\Http\Controllers\PublicCaptureController::class, 'lead'])->middleware('throttle:10,60');
 Route::post('/public/feedback', [\App\Http\Controllers\PublicCaptureController::class, 'feedback'])->middleware('throttle:10,60');
@@ -168,6 +169,10 @@ Route::middleware(['auth:sanctum', 'throttle:api', 'tenant', 'modules', \App\Htt
     Route::get('/compliance/tamper/{id}', [DocumentController::class, 'tamper']);
     Route::get('/iva', [DocumentController::class, 'iva']);
     Route::get('/late/config', [DocumentController::class, 'lateConfig']);
+    Route::post('/documents/{id}/credit', [DocumentController::class, 'credit'])->middleware('canwrite:billing');
+    Route::get('/documents/{id}/html', [DocumentController::class, 'printHtml']);
+    Route::get('/receipts/{id}/html', [DocumentController::class, 'receiptHtml']);
+    Route::get('/saft', [DocumentController::class, 'saft'])->middleware('canwrite:billing');
     Route::put('/late/config', [DocumentController::class, 'saveLateConfig'])->middleware('canwrite:billing');
     Route::get('/billing-meta', [DocumentController::class, 'meta']);
 

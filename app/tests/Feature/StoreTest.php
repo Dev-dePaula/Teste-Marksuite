@@ -62,6 +62,41 @@ class StoreTest extends TestCase
         $this->get("/superadmin/encomendas/$oid/comprovativo")->assertOk(); // sessão do super admin
     }
 
+    private function gemini(string $key): void
+    {
+        putenv("GEMINI_API_KEY=$key"); $_ENV['GEMINI_API_KEY'] = $_SERVER['GEMINI_API_KEY'] = $key;
+    }
+
+    public function test_prospeccao_so_se_vende_com_a_pesquisa_configurada(): void
+    {
+        $before = (string) env('GEMINI_API_KEY');
+        try {
+            $this->gemini('');
+            config(['marksuite.default_modules' => []]);
+            DB::table('platform_settings')->insert(['key' => 'iban', 'value' => 'AO06004000001234567890123']);
+            DB::table('module_prices')->insert(['module' => 'prosp', 'price' => 100]);
+            $h = ['Authorization' => 'Bearer ' . $this->postJson('/api/auth/register', ['companyName' => 'Empresa A', 'name' => 'Ana', 'email' => 'a@a.test', 'password' => 'Segura12345x'])->json('token')];
+            $store = ['modules' => ['prosp'], 'billName' => 'Empresa A', 'billNif' => '12345', 'billEmail' => 'a@a.test'];
+            $public = ['modules' => ['prosp'], 'companyName' => 'Nova Lda', 'nif' => '5417000000', 'name' => 'Rui', 'email' => 'rui@x.test', 'terms' => '1'];
+
+            $m = collect($this->getJson('/api/store', $h)->assertOk()->json('modules'))->firstWhere('key', 'prosp');
+            $this->assertTrue($m['soon']);
+            $this->assertNull($m['price']);
+            $this->postJson('/api/store/orders', $store, $h)->assertStatus(422);
+            // renovação também não se cobra
+            Tenant::first()->update(['modules' => ['prosp'], 'modulesExpiry' => ['prosp' => now()->addDays(5)->toDateTimeString()]]);
+            $this->app['auth']->forgetGuards();
+            $this->postJson('/api/store/orders', $store, $h)->assertStatus(422);
+            $this->postJson('/api/public/checkout', $public)->assertStatus(422);
+            $this->assertSame(0, DB::table('module_orders')->count());
+
+            $this->gemini('teste');
+            $this->postJson('/api/public/checkout', $public)->assertCreated();
+        } finally {
+            $this->gemini($before);
+        }
+    }
+
     public function test_outra_empresa_nao_ve_encomendas_e_comprovativo_exige_superadmin(): void
     {
         config(['marksuite.default_modules' => []]);

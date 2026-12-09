@@ -18,14 +18,15 @@ class StoreController extends Controller
     public function catalog(Request $r)
     {
         $tenant = $r->user()->tenant;
-        $active = Modules::of($tenant);
+        $active = Modules::purchased($tenant);
         $prices = Store::prices();
         $pending = ModuleOrder::whereIn('status', self::OPEN)->get()->flatMap->moduleKeys()->all();
         $mods = [];
         foreach (Modules::CATALOG as $k => $label) {
             $exp = Modules::expiry($tenant, $k);
             $isActive = in_array($k, $active, true);
-            $mods[] = ['key' => $k, 'label' => $label, 'price' => $prices[$k], 'active' => $isActive, 'pending' => in_array($k, $pending, true),
+            $soon = !Store::available($k);
+            $mods[] = ['key' => $k, 'label' => $label, 'price' => $soon ? null : $prices[$k], 'soon' => $soon, 'active' => $isActive,'pending' => in_array($k, $pending, true),
                 'expiresAt' => $exp?->toDateString(), 'expired' => $exp && !$isActive && in_array($k, $tenant->modules ?? [], true),
                 'renewable' => $isActive && $exp && $exp->lte(now()->addDays(self::RENEW_WINDOW))];
         }
@@ -48,7 +49,7 @@ class StoreController extends Controller
         ]);
         if (!Store::configured()) abort(422, 'Os pagamentos ainda não estão configurados. Contacte a equipe MarkSuite.');
         $tenant = $r->user()->tenant;
-        $active = Modules::of($tenant);
+        $active = Modules::purchased($tenant);
         $prices = Store::prices();
         $busy = ModuleOrder::whereIn('status', self::OPEN)->get()->flatMap->moduleKeys()->all();
         $items = []; $total = 0.0;
@@ -57,6 +58,7 @@ class StoreController extends Controller
             $renew = in_array($k, $active, true);
             if ($renew && (!$exp || $exp->gt(now()->addDays(self::RENEW_WINDOW)))) abort(422, Modules::CATALOG[$k] . ': já está activo' . ($exp ? ' até ' . $exp->format('d/m/Y') . '.' : ' (sem validade).'));
             if (in_array($k, $busy, true)) abort(422, Modules::CATALOG[$k] . ': já tem uma encomenda em curso.');
+            if (!Store::available($k)) abort(422, Modules::CATALOG[$k] . Store::UNAVAILABLE); // inclui renovações
             if ($prices[$k] === null) abort(422, Modules::CATALOG[$k] . ': preço ainda não definido.');
             $items[] = ['module' => $k, 'label' => Modules::CATALOG[$k], 'price' => $prices[$k], 'renew' => $renew]; // o preço vem sempre do servidor
             $total += $prices[$k];
@@ -81,12 +83,12 @@ class StoreController extends Controller
         return $o->fresh();
     }
 
-    /** PDF da fatura-recibo de uma encomenda paga da própria empresa. */
+    /** PDF do comprovativo de pagamento de uma encomenda paga da própria empresa. */
     public function invoice(int $id)
     {
         $o = ModuleOrder::findOrFail($id);
-        abort_unless($o->status === 'PAGO' && $o->invoiceNumber, 404, 'Fatura ainda não emitida.');
-        return response(\App\Services\Invoice::pdf($o->id), 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'inline; filename="fatura-' . $o->reference . '.pdf"', 'X-Content-Type-Options' => 'nosniff']);
+        abort_unless($o->status === 'PAGO' && $o->invoiceNumber, 404, 'Comprovativo de pagamento ainda não emitido.');
+        return response(\App\Services\Invoice::pdf($o->id), 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'inline; filename="comprovativo-pagamento-' . $o->reference . '.pdf"', 'X-Content-Type-Options' => 'nosniff']);
     }
 
     public function cancel(int $id)

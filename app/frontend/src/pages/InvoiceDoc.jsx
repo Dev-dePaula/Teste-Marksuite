@@ -38,7 +38,6 @@ const CSS = `
   .invdoc-bg{background:none;overflow:visible;padding:0}
 }
 `;
-const NOTE = 'Programa ainda não validado pela AGT. Sem validade fiscal até à certificação do software.';
 
 /** Vista completa de um documento (qualquer tipo), com as acções permitidas pelo seu estado. */
 export default function InvoiceDoc({ id, canWrite, onClose, onEdit, onChanged, onOpen, onNew }) {
@@ -62,11 +61,12 @@ export default function InvoiceDoc({ id, canWrite, onClose, onEdit, onChanged, o
           const iss = { ...issuerFor(x.company.name), ...Object.fromEntries(Object.entries({ name: x.company.name, nif: x.company.nif, phone: x.company.phone, email: x.company.email, web: x.company.website }).filter(([, v]) => v)) };
           const addrLines = x.company.address ? [x.company.address] : issuerFor(x.company.name).address;
           const bank = x.company.iban ? [['IBAN', x.company.iban]] : issuerFor(x.company.name).bank;
-          const sg = x.sg; const v = x.view; const out = x.outstanding;
+          const sg = 1; /* impressos sem valores negativos */ const v = x.view; const out = x.outstanding;
           const draft = x.draft; const emitted = !draft && !x.cancelledAt;
           const canPay = canWrite && emitted && out > 0 && !['NC', 'PF', 'GT', 'EN'].includes(x.docType);
           const recs = x.receipts || [];
-          const print = async () => { if (T.fisc && x.hash) { try { await api.post(`/documents/${x.id}/printed`); } catch { /* segue a impressão */ } } window.print(); setTimeout(reload, 800); };
+          const print = () => act(() => api.print(`/documents/${x.id}/html`), null, reload);
+          const canCredit = canWrite && emitted && out > 0 && ['FT', 'FA', 'ND', 'AF', 'FG'].includes(x.docType);
           return (<>
             <div className="invdoc-bar">
               <div className="l"><Tag kind={STATE_TAG[x.state]}>{STATE_TXT[x.state]}</Tag>{x.paidAmount > 0 && !x.paidAt && <small style={{ color: '#fff' }}>Pago: {money(x.paidAmount)} · em aberto: {money(out)}</small>}</div>
@@ -75,11 +75,12 @@ export default function InvoiceDoc({ id, canWrite, onClose, onEdit, onChanged, o
                   <button className="btn" onClick={() => setConfirm({ msg: 'Emitir este documento? Depois de emitido não pode ser editado.', label: 'Emitir', fn: () => act(() => api.post(`/documents/${x.id}/emit`), 'Documento emitido.', reload) })}>Emitir</button>
                   <button className="btn danger" onClick={() => setConfirm({ msg: 'Apagar este rascunho?', label: 'Apagar', fn: () => act(() => api.del(`/documents/${x.id}`), 'Rascunho apagado.', () => { onChanged?.(); onClose(); }) })}>Apagar</button></>}
                 {canPay && <button className="btn ok" onClick={() => setForm('pay')}>Registar pagamento</button>}
+                {canCredit && <button className="btn ghost" style={{ background: '#fff' }} onClick={() => setForm('credit')}>Nota de crédito parcial</button>}
                 {canWrite && emitted && ['PF', 'EN'].includes(x.docType) && !x.convertedTo && <button className="btn" onClick={() => act(() => api.post(`/documents/${x.id}/convert`), 'Rascunho de factura criado.', (r) => { onChanged?.(); onEdit(r.id); })}>Converter em factura</button>}
                 {canWrite && emitted && x.kind === 'RECEBER' && T.fisc && x.docType !== 'NC' && x.hash && <button className="btn ghost" style={{ background: '#fff' }} onClick={() => setForm('send')}>Enviar ao cliente</button>}
                 {canWrite && emitted && x.docType !== 'NC' && !(x.paidAmount > 0) && <button className="btn ghost" style={{ background: '#fff', color: '#B91C1C' }} onClick={() => setConfirm({ msg: T.fisc ? `Anular ${x.docNumber}? Será emitida uma nota de crédito e o lançamento contabilístico será estornado.` : `Cancelar ${x.docNumber}?`, label: 'Anular', fn: () => act(() => api.post(`/documents/${x.id}/cancel`), 'Documento anulado.', reload) })}>{T.fisc ? 'Anular (nota de crédito)' : 'Cancelar'}</button>}
                 {canWrite && x.docType !== 'NC' && <button className="btn ghost" style={{ background: '#fff' }} onClick={() => onNew(x)}>Duplicar</button>}
-                <button className="btn ghost" style={{ background: '#fff' }} onClick={print}>Imprimir / PDF</button>
+                {!draft && <button className="btn ghost" style={{ background: '#fff' }} onClick={print}>Imprimir / PDF</button>}
                 <button className="btn ghost" style={{ background: '#fff' }} onClick={onClose}>Fechar</button>
               </div>
             </div>
@@ -92,7 +93,7 @@ export default function InvoiceDoc({ id, canWrite, onClose, onEdit, onChanged, o
                   {addrLines?.map((l) => <React.Fragment key={l}>{l}<br /></React.Fragment>)}
                   {iss.phone && <>Tel: {iss.phone}<br /></>}{iss.web && <>Web: {iss.web}<br /></>}{iss.email && <>E-mail: {iss.email}<br /></>}{iss.nif && <>Contribuinte: {iss.nif}</>}
                 </div>
-                <div style={{ paddingTop: 124 }}>Exmo.(s) Sr(s)<br /><strong style={{ fontSize: 14 }}>{x.counterparty}</strong>{x.clientNif && <><br />NIF {x.clientNif}</>}{x.contact?.address && <><br />{x.contact.address}</>}</div>
+                <div style={{ paddingTop: 124 }}>Exmo.(s) Sr(s)<br /><strong style={{ fontSize: 14 }}>{x.counterparty}</strong><br />{x.clientNif ? `NIF ${x.clientNif}` : 'Consumidor final'}{(x.clientAddress || x.contact?.address) && <><br />{x.clientAddress || x.contact.address}</>}</div>
               </div>
 
               <div style={{ marginTop: 22 }}>{T.fisc && x.hash ? (x.printCount > 0 ? '2.ª via, em conformidade com a original' : 'Original') : ''}</div>
@@ -120,22 +121,24 @@ export default function InvoiceDoc({ id, canWrite, onClose, onEdit, onChanged, o
                   <table className="sum"><tbody>
                     {x.gdiscPct > 0 && <tr><td>Desconto global ({+x.gdiscPct}%)</td><td className="r">incluído</td></tr>}
                     <tr><td>Total sem IVA:</td><td className="r">{money(sg * v.net)}</td></tr><tr><td>Total de Impostos:</td><td className="r">{money(sg * v.tax)}</td></tr>
-                    {v.ret > 0 && <tr><td>Retenção ({+x.retPct}%):</td><td className="r">-{money(sg * v.ret)}</td></tr>}
                     <tr className="tot"><td style={{ paddingTop: 10 }}>Total:</td><td className="r" style={{ paddingTop: 10 }}><strong>{money(sg * v.total)}</strong></td></tr>
-                    {v.cativo > 0 && <><tr className="cat"><td>IVA cativo retido pelo cliente ({+x.cativoPct}%):</td><td className="r">-{money(sg * v.cativo)}</td></tr><tr className="tot"><td style={{ paddingTop: 8 }}>Valor a receber:</td><td className="r" style={{ paddingTop: 8 }}><strong>{money(sg * v.recv)}</strong></td></tr></>}
+                    {v.ret > 0 && <tr><td>Retenção na fonte ({+x.retPct}%):</td><td className="r">-{money(v.ret)}</td></tr>}
+                    {v.cativo > 0 && <tr className="cat"><td>IVA cativo retido pelo cliente ({+x.cativoPct}%):</td><td className="r">-{money(v.cativo)}</td></tr>}
+                    {(v.cativo > 0 || v.ret > 0) && <><tr className="tot"><td style={{ paddingTop: 8 }}>Valor a receber:</td><td className="r" style={{ paddingTop: 8 }}><strong>{money(sg * v.recv)}</strong></td></tr></>}
                   </tbody></table>
-                  <div style={{ fontSize: 11, marginTop: 14, fontStyle: 'italic' }}>{sg < 0 ? 'Crédito de ' : ''}{kwanzasPorExtenso(v.total)}</div>
+                  <div style={{ fontSize: 11, marginTop: 14, fontStyle: 'italic' }}>{x.docType === 'NC' ? 'Crédito de ' : ''}{kwanzasPorExtenso(v.total)}</div>
                 </div>
               </div>
 
               {x.late?.total > 0 && <div className="pay" style={{ background: '#FFF8E6', borderColor: '#F2D48A' }}><strong>Documento vencido há {x.late.days} dias</strong><br />Encargos por atraso até hoje: multa {money(x.late.fee)} + juros de mora {money(x.late.interest)} = <strong>{money(x.late.total)}</strong>. Valor em aberto com encargos: <strong>{money(x.late.base + x.late.total)}</strong>.<br /><small style={{ color: '#6b5b2a' }}>Os encargos são cobrados à parte e não estão sujeitos a IVA; o IVA do documento fica fixado na emissão.</small></div>}
 
-              {recs.length > 0 && <div className="pay"><strong>Pagamentos registados</strong><table style={{ marginTop: 6 }}><tbody>{recs.map((r) => <tr key={r.id}><td>{r.docNumber}</td><td>{brDate(r.paymentDate)}</td><td>{r.paymentMethod}</td><td className="r">{money(r.amount)}</td></tr>)}</tbody></table></div>}
+              {recs.length > 0 && <div className="pay"><strong>Pagamentos registados</strong><table style={{ marginTop: 6 }}><tbody>{recs.map((r) => <tr key={r.id}><td>{r.docNumber}</td><td>{brDate(r.paymentDate)}</td><td>{r.paymentMethod}</td><td className="r">{money(r.amount)}</td><td className="r"><button type="button" className="btn ghost sm" onClick={() => act(() => api.print(`/receipts/${r.id}/html`), null)}>Imprimir recibo</button></td></tr>)}</tbody></table></div>}
 
               <div className="foot">
                 {qr && <img src={qr} width="92" height="92" alt="QR code do documento" />}
                 <div style={{ flex: 1, minWidth: 200 }}>
-                  {T.fisc ? (x.hash ? <>Hash: {x.hash.slice(0, 16)}…{x.hash.slice(-8)}<br />{NOTE}</> : 'Rascunho: número e hash gerados na emissão.') : 'Documento sem valor fiscal.'}
+                  {x.draft ? 'Rascunho: número e assinatura gerados na emissão.' : x.printMark || 'Documento sem assinatura.'}
+                  {!TYPES[x.docType]?.fisc && <><br /><b>Este documento não serve de factura</b></>}
                   <small>Processado pelo MarkSuite</small>
                 </div>
               </div>
@@ -155,7 +158,11 @@ export default function InvoiceDoc({ id, canWrite, onClose, onEdit, onChanged, o
                 fields={[{ k: 'amount', l: `Valor (em aberto: ${money(out)})`, type: 'number', req: true, min: 0, def: +out.toFixed(2) }, { k: 'paymentDate', l: 'Data', type: 'date', req: true, def: today() }, { k: 'paymentMethod', l: 'Método', type: 'select', req: true, opts: METHODS, def: 'transferencia' },
                   ...(x.late?.total > 0 ? [{ k: 'chargeLate', l: `Cobrar multa e juros de mora (≈ ${money(x.late.total)} sobre o valor em aberto; calculados à data do pagamento)`, type: 'select', req: true, def: 'true', opts: [{ v: 'true', l: 'Sim, cobrar' }, { v: 'false', l: 'Não, perdoar' }], wide: true }] : [])]}
                 onSubmit={(val) => save(() => api.post(`/invoices/${x.id}/receipts`, { ...val, chargeLate: val.chargeLate === 'true' }), 'Recibo emitido e contabilizado.', reload)} />)}
-            {form === 'send' && <SendModal doc={x} onClose={() => setForm(null)} onSent={reload} />}
+            {form === 'credit' && (
+              <FormModal title={`Nota de crédito parcial — ${x.docNumber}`} onClose={() => setForm(null)} okLabel="Emitir"
+                fields={[{ k: 'reason', l: 'Motivo', req: true, wide: true }, ...x.lines.map((l) => ({ k: `q${l.id}`, l: `${l.description} — quantidade a creditar (facturada: ${+l.qty})`, type: 'number', min: 0, def: 0, wide: true }))]}
+                onSubmit={(val) => save(() => api.post(`/documents/${x.id}/credit`, { reason: val.reason, lines: x.lines.map((l) => ({ lineId: l.id, qty: +val[`q${l.id}`] || 0 })).filter((l) => l.qty > 0) }), 'Nota de crédito emitida.', reload)} />)}
+            {form === 'send' &&<SendModal doc={x} onClose={() => setForm(null)} onSent={reload} />}
             {confirm && <Confirm message={confirm.msg} label={confirm.label} onOk={confirm.fn} onClose={() => setConfirm(null)} />}
           </>);
         }}</Loader>

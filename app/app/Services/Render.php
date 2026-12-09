@@ -48,16 +48,53 @@ class Render
         return preg_replace('/^<\?xml[^>]*\?>\s*/', '', $svg);
     }
 
+    private const PER_PAGE = 22; // linhas por página
+
+    /**
+     * Linhas em páginas. Com mais de uma, cada página repete tipo, número e página, e mostra os valores transportados e a transportar;
+     * os totais e impostos aparecem só na última.
+     */
+    private static function table(string $head, array $rows, string $title): string
+    {
+        $pages = array_chunk($rows, self::PER_PAGE) ?: [[]];
+        $n = count($pages); $carried = 0; $out = '';
+        foreach ($pages as $i => $page) {
+            $body = '';
+            if ($n > 1) $body .= $i ? '<tr><td colspan="6"><b>Transportado</b></td><td class="r"><b>' . self::kz($carried) . '</b></td></tr>' : '';
+            foreach ($page as [$tr, $value]) { $body .= $tr; $carried += $value; }
+            if ($n > 1 && $i < $n - 1) $body .= '<tr><td colspan="6"><b>A transportar</b></td><td class="r"><b>' . self::kz($carried) . '</b></td></tr>';
+            $out .= ($n > 1 ? '<div class="pg"' . ($i ? ' style="break-before:page"' : '') . '><b>' . self::e($title) . '</b> · Página ' . ($i + 1) . ' de ' . $n . '</div>' : '')
+                . '<table><thead>' . $head . '</thead><tbody>' . $body . '</tbody></table>';
+        }
+        return $out;
+    }
+
+    public static function receiptHtml(\App\Models\Receipt $r): string
+    {
+        $e = fn ($s) => self::e($s); $inv = $r->invoice; $co = $inv->company;
+        $mark = Signing::certified() ? 'Emitido por programa validado n.º ' . config('agt.certificate_number') : 'Programa ainda não validado pela AGT. Sem validade fiscal.';
+        return '<!doctype html><html lang="pt-AO"><head><meta charset="utf-8"><title>Recibo ' . $e($r->docNumber) . '</title>
+<style>body{font:13px/1.5 system-ui,Arial,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#1f1e1a}table{width:100%;border-collapse:collapse;margin:16px 0}td,th{padding:6px 4px;border-bottom:1px solid #ddd;text-align:left}.r{text-align:right}</style></head><body>
+<h3>' . $e($co->name) . '</h3><div>NIF ' . $e($co->nif ?: '—') . '<br>' . $e($co->address) . '</div>
+<h2>Recibo n.º ' . $e($r->docNumber) . '</h2><div><b>' . ($r->printCount ? '2.ª via, em conformidade com a original' : 'Original') . '</b><br>Data: ' . self::br($r->paymentDate) . '</div>
+<p><b>Cliente:</b> ' . $e($inv->counterparty) . ' · ' . ($inv->clientNif ? 'NIF ' . $e($inv->clientNif) : 'Consumidor final') . '</p>
+<table><tr><th>Documento liquidado</th><th>Data</th><th>Meio de pagamento</th><th class="r">Valor</th></tr><tr><td>' . $e($inv->docNumber) . '</td><td>' . self::br($inv->issueDate) . '</td><td>' . $e($r->paymentMethod) . '</td><td class="r">' . self::kz($r->amount) . '</td></tr></table>'
+            . ($r->lateAmount > 0 ? '<p>Encargos por atraso: ' . self::kz($r->lateAmount) . '</p>' : '')
+            . '<p><i>Recebemos ' . $e(Fiscal::words($r->amount + $r->lateAmount)) . '.</i></p><p><small>' . $e($mark) . '</small></p></body></html>';
+    }
+
     public static function html(Invoice $inv, bool $original = true, ?array $late = null): string
     {
         $e = fn ($s) => self::e($s); $kz = fn ($n) => self::kz($n);
-        $v = self::view($inv); $T = $v['T']; $co = $inv->company; $cu = $inv->contact; $sg = $v['sg'];
-        $lines = '';
+        $v = self::view($inv); $T = $v['T']; $co = $inv->company; $cu = $inv->contact;
+        $sg = 1; // impressos não levam valores negativos: a natureza da nota de crédito é dada pelo título
+        $address = $inv->systemEntryDate ? $inv->clientAddress : $cu?->address;
+        $rows = [];
         foreach ($inv->lines as $l) {
             $g = $l->qty * $l->price; $val = $g - Fiscal::r2($g * $l->discPct / 100);
-            $lines .= '<tr><td>' . $e($l->code) . '</td><td>' . $e($l->description) . '</td><td class="r">' . (float) $l->qty . '</td><td class="r">' . $kz($l->price)
+            $rows[] = ['<tr><td>' . $e($l->code) . '</td><td>' . $e($l->description) . '</td><td class="r">' . (float) $l->qty . '</td><td class="r">' . $kz($l->price)
                 . '</td><td class="r">' . ($l->discPct ? (float) $l->discPct . '%' : '—') . '</td><td class="r">' . ($l->ivaRate ? (float) $l->ivaRate . '%' : 'Isento')
-                . '</td><td class="r">' . $kz($sg * $val) . '</td></tr>';
+                . '</td><td class="r">' . $kz($val) . '</td></tr>', $val];
         }
         $tx = ''; $keys = array_keys($v['by']); rsort($keys, SORT_NUMERIC);
         foreach ($keys as $k) {
@@ -72,7 +109,6 @@ class Render
             ? '<p><b>Matrícula:</b> ' . $e($tr['plate'] ?? '—') . ' · <b>Data de carga:</b> ' . self::br($tr['loadDate'] ?? null) . '</p><p><b>Carga:</b> ' . $e($tr['from']['addr'] ?? '') . ' ' . $e($tr['from']['city'] ?? '') . ' · <b>Entrega:</b> ' . $e($tr['to']['addr'] ?? '') . ' ' . $e($tr['to']['city'] ?? '') . '</p>'
             : ($inv->docType === 'EN' && $dl ? '<p><b>Data de entrega:</b> ' . self::br($dl['date'] ?? null) . (!empty($dl['place']) ? ' · <b>Local:</b> ' . $e($dl['place']) : '') . '</p>' : '');
         $reg = $co->ivaRegime !== 'geral' && ($T['fisc'] ?? false) ? 'IVA — ' . ($co->ivaRegime === 'exclusao' ? 'Regime de Exclusão' : 'Regime Simplificado') : '';
-        $note = 'Programa de demonstração, não validado pela AGT. Sem validade fiscal até à certificação do software.';
         $notes = array_filter([$reg, isset($v['by']['0']) ? 'Isento: motivo legal conforme Código do IVA' : '', $inv->docType === 'AF' ? 'Auto-Facturação' : '']);
         $via = ($T['fisc'] ?? false) && $inv->hash ? '<b>' . ($original && !$inv->printCount ? 'Original' : '2.ª via, em conformidade com a original') . '</b><br>' : '';
 
@@ -87,18 +123,21 @@ table{width:100%;border-collapse:collapse;margin:10px 0}th{text-align:left;borde
 <article class="p"><header class="h"><div><h3>' . $e($co->name) . '</h3><div>NIF ' . $e($co->nif ?: '—') . '</div><div>' . $e($co->address) . '</div><div>' . $e($co->email) . ' ' . $e($co->phone) . '</div></div>
 <div class="t"><b style="font-size:17px">' . $e($T['n']) . '</b><br>' . ($inv->draft ? 'Rascunho' : $e($inv->docNumber)) . '<br>' . $via . 'Data: ' . self::br($inv->issueDate)
             . ($inv->docType !== 'GT' ? '<br>' . ($inv->docType === 'PF' ? 'Válido até' : 'Vencimento') . ': ' . self::br($inv->dueDate) : '')
-            . ($inv->vref ? '<br>V/Ref.: ' . $e($inv->vref) : '') . ($inv->refNumber && $inv->docType === 'NC' ? '<br>Anula: ' . $e($inv->refNumber) : '') . '</div></header>
-<section><b>Cliente:</b> ' . $e($inv->counterparty) . ' · NIF ' . $e($inv->clientNif ?: '—') . ($cu?->address ? ' · ' . $e($cu->address) : '') . ($inv->place ? '<br><b>Local:</b> ' . $e($inv->place) : '') . '</section>' . $extra . '
-<table><thead><tr><th>Cód.</th><th>Descrição</th><th class="r">Qtd.</th><th class="r">Preço</th><th class="r">Desc.</th><th class="r">IVA</th><th class="r">Valor</th></tr></thead><tbody>' . $lines . '</tbody></table>'
+            . ($inv->vref ? '<br>V/Ref.: ' . $e($inv->vref) : '') . ($inv->taxPointDate ? '<br>Disponibilizado em: ' . self::br($inv->taxPointDate) : '') . ($inv->refNumber && $inv->docType === 'NC' ? '<br>Anula: ' . $e($inv->refNumber) : '') . '</div></header>
+<section><b>Cliente:</b> ' . $e($inv->counterparty) . ' · ' . ($inv->clientNif ? 'NIF ' . $e($inv->clientNif) : 'Consumidor final') . ($address ? ' · ' . $e($address) : '') . ($inv->place ? '<br><b>Local:</b> ' . $e($inv->place) : '') . '</section>' . $extra . '
+' . self::table('<tr><th>Cód.</th><th>Descrição</th><th class="r">Qtd.</th><th class="r">Preço</th><th class="r">Desc.</th><th class="r">IVA</th><th class="r">Valor</th></tr>', $rows, $T['n'] . ' ' . $inv->docNumber)
             . ($notes ? '<p><b>' . implode(' · ', array_map($e, $notes)) . '</b></p>' : '') . '
 <section class="s">' . ($inv->gdiscPct ? '<div><span>Desconto global (' . (float) $inv->gdiscPct . '%)</span><span>incluído</span></div>' : '') . '<div><span>Total sem IVA</span><span>' . $kz($sg * $v['net']) . '</span></div>' . $tx
-            . ($v['ret'] ? '<div><span>Retenção (' . (float) $inv->retPct . '%)</span><span>-' . $kz($sg * $v['ret']) . '</span></div>' : '') . '<div class="tot"><span>Total</span><span>' . $kz($sg * $v['total']) . '</span></div>'
-            . ($v['cativo'] ? '<div style="color:#7a4b00"><span>IVA cativo retido pelo cliente (' . $v['cativoPct'] . '%)</span><span>-' . $kz($sg * $v['cativo']) . '</span></div><div class="tot"><span>Valor a receber</span><span>' . $kz($sg * $v['recv']) . '</span></div>' : '') . '</section>'
+            . '<div class="tot"><span>Total</span><span>' . $kz($sg * $v['total']) . '</span></div>'
+            . ($v['ret'] ? '<div><span>Retenção na fonte (' . (float) $inv->retPct . '%)</span><span>-' . $kz($v['ret']) . '</span></div>' : '')
+            . ($v['cativo'] ? '<div style="color:#7a4b00"><span>IVA cativo retido pelo cliente (' . $v['cativoPct'] . '%)</span><span>-' . $kz($v['cativo']) . '</span></div>' : '')
+            . ($v['ret'] || $v['cativo'] ? '<div class="tot"><span>Valor a receber</span><span>' . $kz($v['recv']) . '</span></div>' : '') . '</section>'
             . ($late && $late['total'] > 0 ? '<p style="border:1px solid #d3d1c7;padding:8px;background:#fff8e6"><b>Documento vencido há ' . $late['days'] . ' dias.</b> Encargos por atraso até hoje (multa ' . $kz($late['fee']) . ' + juros de mora ' . $kz($late['interest']) . '): <b>' . $kz($late['total']) . '</b>. Valor em aberto: ' . $kz($late['base']) . '.</p>' : '')
-            . '<p style="font-style:italic">' . ($sg < 0 ? 'Crédito de ' : 'Total por extenso: ') . $e(Fiscal::words($v['total'])) . '.</p>' . ($inv->notes ? '<p><b>Observações:</b> ' . $e($inv->notes) . '</p>' : '')
+            . '<p style="font-style:italic">' . ($inv->docType === 'NC' ? 'Crédito de ' : 'Total por extenso: ') . $e(Fiscal::words($v['total'])) . '.</p>' . ($inv->notes ? '<p><b>Observações:</b> ' . $e($inv->notes) . '</p>' : '')
             . ($paid ? '<table><thead><tr><th colspan="4">Pagamentos</th></tr></thead><tbody>' . $paid . '</tbody></table>' : '')
             . '<footer class="f">' . ($qr ? '<div class="q">' . $qr . '</div>' : '') . '<div class="m">'
-            . (($T['fisc'] ?? false) ? ($inv->hash ? 'Hash: ' . $e(substr($inv->hash, 0, 16)) . '…' . $e(substr($inv->hash, -8)) . '<br>' . $note : 'Rascunho: número e hash gerados na emissão.') : 'Documento sem valor fiscal.')
+            . ($inv->draft ? 'Rascunho: número e assinatura gerados na emissão.' : ($inv->hash ? $e(Signing::printMark($inv)) : 'Documento sem assinatura.'))
+            . (($T['fisc'] ?? false) ? '' : '<br><b>Este documento não serve de factura</b>')
             . ($co->iban ? '<br>IBAN ' . $e($co->iban) : '') . '</div></footer></article></body></html>';
         return $h;
     }

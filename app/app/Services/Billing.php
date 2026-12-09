@@ -46,6 +46,7 @@ class Billing
     /** Factura simples (Finanças) + lançamento contabilístico, numa transacção. */
     public static function createInvoice(array $in, $user): Invoice
     {
+        if (($in['kind'] ?? 'RECEBER') === 'RECEBER') return self::createSale($in, $user);
         $t = self::computeTotals($in);
         $issue = isset($in['issueDate']) ? Carbon::parse($in['issueDate']) : Rules::today();
         return DB::transaction(function () use ($in, $t, $issue, $user) {
@@ -62,6 +63,25 @@ class Billing
                 'sourceId' => $inv->id, 'user' => $user->name,
                 'description' => ($receber ? 'Factura' : 'Factura de fornecedor') . " $docNumber — {$inv->counterparty}"]);
             return $inv;
+        });
+    }
+
+    /** Venda registada em Finanças: é uma factura como as outras (numeração do sistema, assinatura, SAF-T). */
+    private static function createSale(array $in, $user): Invoice
+    {
+        $t = self::computeTotals($in);
+        $contact = Contact::where('companyId', $in['companyId'])->where('name', $in['counterparty'])->first()
+            ?? Contact::create(['companyId' => $in['companyId'], 'name' => $in['counterparty'], 'nif' => $in['clientNif'] ?? null]);
+        $issue = isset($in['issueDate']) ? Carbon::parse($in['issueDate'])->startOfDay() : Rules::today();
+        return DB::transaction(function () use ($in, $t, $issue, $contact, $user) {
+            $text = $in['description'] ?? 'Serviços';
+            $inv = Invoice::create(['kind' => 'RECEBER', 'docType' => 'FT', 'serie' => (string) $issue->year, 'draft' => true, 'docNumber' => 'Rascunho',
+                'companyId' => $in['companyId'], 'contactId' => $contact->id, 'counterparty' => mb_substr($contact->name, 0, 120), 'clientNif' => $contact->nif ?: ($in['clientNif'] ?? null),
+                'issueDate' => $issue, 'dueDate' => $in['dueDate'], 'description' => $text, 'createdBy' => $user->name,
+                'subtotal' => $t['subtotal'], 'ivaRate' => $t['ivaRate'], 'ivaAmount' => $t['ivaAmount'], 'grossTotal' => $t['amount'], 'amount' => $t['amount']]);
+            $inv->lines()->create(['pos' => 0, 'description' => mb_substr($text, 0, 500), 'qty' => 1, 'price' => $t['subtotal'], 'discPct' => 0,
+                'ivaRate' => $t['ivaRate'], 'net' => $t['subtotal'], 'tax' => $t['ivaAmount']]);
+            return self::emitTx($inv->id, $user);
         });
     }
 
@@ -157,13 +177,14 @@ class Billing
             $data = ['kind' => 'RECEBER', 'docType' => $in['docType'], 'serie' => $in['serie'] ?? (string) $issue->year, 'draft' => true, 'companyId' => $in['companyId'],
                 'contactId' => $contact?->id, 'counterparty' => $contact ? mb_substr($contact->name, 0, 120) : '—', 'clientNif' => $contact?->nif,
                 'issueDate' => $issue, 'dueDate' => Fiscal::calcDue($in['docType'], $issue, $terms), 'terms' => $terms, 'vref' => $in['vref'] ?? null,
-                'place' => $in['place'] ?? null, 'notes' => $in['notes'] ?? null, 'gdiscPct' => $in['gdiscPct'] ?? 0, 'retPct' => $in['retPct'] ?? 0,
+                'place' => $in['place'] ?? null, 'taxPointDate' => $in['taxPointDate'] ?? null, 'notes' => $in['notes'] ?? null, 'gdiscPct' => $in['gdiscPct'] ?? 0, 'retPct' => $in['retPct'] ?? 0,
                 'retAmount' => $c['ret'], 'cativoPct' => $c['cativoPct'], 'cativoAmount' => $c['cativo'], 'subtotal' => $c['net'], 'ivaRate' => $maxRate,
                 'ivaAmount' => $c['tax'], 'grossTotal' => $c['total'], 'amount' => $c['recv'],
                 'transport' => $in['docType'] === 'GT' ? ($in['transport'] ?? []) : null, 'delivery' => $in['docType'] === 'EN' ? ($in['delivery'] ?? []) : null,
                 'originId' => $in['originId'] ?? $existing?->originId, 'createdBy' => $existing?->createdBy ?: $user->name, 'description' => $lines[0]['description'] ?? null];
             $lineRows = array_map(fn ($r, $i) => ['pos' => $i, 'code' => $r['code'] ?? null, 'description' => $r['description'], 'qty' => $r['qty'], 'price' => $r['price'],
-                'discPct' => $r['discPct'] ?? 0, 'ivaRate' => $r['ivaRate'], 'net' => $r['net'], 'tax' => $r['tax'], 'itemId' => $r['itemId'] ?? null], $c['rows'], array_keys($c['rows']));
+                'discPct' => $r['discPct'] ?? 0, 'ivaRate' => $r['ivaRate'], 'net' => $r['net'], 'tax' => $r['tax'], 'itemId' => $r['itemId'] ?? null,
+                'exemptionCode' => $r['exemptionCode'] ?? null, 'exemptionReason' => $r['exemptionReason'] ?? null], $c['rows'], array_keys($c['rows']));
             if ($existing) { $existing->lines()->delete(); $existing->update($data); $inv = $existing; }
             else $inv = Invoice::create($data + ['docNumber' => 'Rascunho']);
             foreach ($lineRows as $lr) $inv->lines()->create($lr);
@@ -182,29 +203,101 @@ class Billing
                 ['code' => $inv->docType === 'FA' ? $A['ADIANTAMENTOS'] : $A['RECEITA'], 'credit' => Accounting::r2($inv->subtotal)], ['code' => $A['IVA_LIQUIDADO'], 'credit' => Accounting::r2($inv->ivaAmount)]]]);
     }
 
+    /** Datas por ordem dentro de cada série, e nunca no futuro. */
+    private static function assertChronology(Invoice $inv): void
+    {
+        if ($inv->issueDate->toDateString() > now('Africa/Luanda')->toDateString()) abort(422, 'A data do documento não pode ser futura.');
+        $last = Invoice::where('companyId', $inv->companyId)->where('docType', $inv->docType)->where('serie', $inv->serie)->where('draft', false)->max('issueDate');
+        if ($last && $inv->issueDate->toDateString() < substr((string) $last, 0, 10)) {
+            abort(422, 'A data é anterior à do último documento desta série (' . Carbon::parse($last)->format('d/m/Y') . ').');
+        }
+    }
+
+    /** Linhas sem IVA levam o motivo: o da linha ou, na falta, o definido na empresa. */
+    private static function applyExemptions(Invoice $inv): void
+    {
+        $co = $inv->company;
+        foreach ($inv->lines as $l) {
+            if ((float) $l->ivaRate !== 0.0) continue;
+            $code = $l->exemptionCode ?: $co->exemptionCode; $reason = $l->exemptionReason ?: $co->exemptionReason;
+            if ($code && $reason) $l->update(['exemptionCode' => $code, 'exemptionReason' => $reason]);
+            elseif (Signing::certified()) abort(422, 'Há linhas sem IVA: defina o código e o motivo de isenção nos dados fiscais da empresa.');
+        }
+    }
+
     /** Emite um rascunho: número por série, hash encadeado e (se fiscal) lançamento. Corre dentro de transacção. */
     public static function emitTx(int $id, $user): Invoice
     {
         $inv = Invoice::find($id);
         if (!$inv || !$inv->draft) abort(404, 'Rascunho não encontrado.');
         $T = Fiscal::TYPES[$inv->docType];
+        self::assertChronology($inv);
+        self::applyExemptions($inv);
         $docNumber = Accounting::nextDocNumber($inv->docType, $inv->issueDate, $inv->serie);
-        $patch = ['docNumber' => $docNumber, 'draft' => false];
-        if ($T['fisc']) {
-            $eseq = Accounting::bump('ESEQ');
-            $prev = Invoice::where('companyId', $inv->companyId)->where('docType', $inv->docType)->whereNotNull('hash')->orderByDesc('eseq')->first();
-            $patch['prevHash'] = $prev ? $prev->hash : '0'; $patch['eseq'] = $eseq;
-            $patch['hash'] = Fiscal::docHash($inv->issueDate, $docNumber, $inv->grossTotal, $patch['prevHash']);
-            if ($sig = Fiscal::sign(Fiscal::signedText($inv->issueDate, $docNumber, $inv->grossTotal, $patch['prevHash']))) {
-                $patch['signature'] = $sig['signature']; $patch['signKeyVersion'] = $sig['version'];
-            }
-        }
-        $inv->update($patch);
+        $eseq = Accounting::bump('ESEQ');
+        // todos os documentos emitidos (facturas, guias, pró-formas, encomendas) são assinados e encadeados por tipo e série
+        $prev = Invoice::where('companyId', $inv->companyId)->where('docType', $inv->docType)->where('serie', $inv->serie)
+            ->whereNotNull('systemEntryDate')->orderByDesc('eseq')->lockForUpdate()->first();
+        $inv->systemEntryDate = now('Africa/Luanda')->format('Y-m-d\TH:i:s');
+        $msg = Signing::message($inv, $docNumber, $prev ? ($prev->signature ?: $prev->hash) : '');
+        $sig = Signing::sign($msg);
+        $address = $inv->contact?->address;
+        $inv->fill(['docNumber' => $docNumber, 'draft' => false, 'eseq' => $eseq, 'hash' => hash('sha256', $msg), 'signature' => $sig, 'prevHash' => $prev ? $prev->hash : '0',
+            'signKeyVersion' => $sig ? (string) config('agt.key_version') : null, 'clientAddress' => $address])->save();
         $out = $inv->fresh();
         if ($T['fisc'] && $out->docType !== 'NC') self::postSale($out, $user);
         if ($T['autopaid'] ?? false) self::registerPayment($out, ['amount' => $out->amount, 'date' => $out->issueDate, 'method' => 'dinheiro', 'user' => $user]);
-        if ($out->originId) Invoice::where('id', $out->originId)->update(['convertedTo' => $docNumber]);
+        if ($out->originId && $out->docType !== 'NC') Invoice::where('id', $out->originId)->update(['convertedTo' => $docNumber]);
         return $out->fresh();
+    }
+
+    /**
+     * Nota de crédito parcial: credita quantidades de linhas da factura, nunca mais do que foi facturado nem do que está em aberto.
+     * O valor creditado abate à dívida (paidAmount/creditedAmount), sem gerar recibo.
+     */
+    public static function creditPartial(int $id, array $items, string $reason, $user): Invoice
+    {
+        return DB::transaction(function () use ($id, $items, $reason, $user) {
+            $inv = Invoice::with(['lines', 'company'])->lockForUpdate()->find($id);
+            if (!$inv || $inv->draft || $inv->cancelledAt) abort(404, 'Documento não encontrado, em rascunho ou já anulado.');
+            if (!(Fiscal::TYPES[$inv->docType]['pay'] ?? false) || $inv->kind !== 'RECEBER') abort(409, 'Só se creditam facturas e notas de débito.');
+
+            $ncIds = Invoice::where('originId', $inv->id)->where('docType', 'NC')->where('draft', false)->pluck('id');
+            $done = \App\Models\InvoiceLine::whereIn('invoiceId', $ncIds)->get()->groupBy('originLineId')->map(fn ($g) => $g->sum(fn ($l) => (float) $l->qty));
+            $lines = [];
+            foreach (collect($items)->groupBy('lineId') as $lineId => $g) {
+                $l = $inv->lines->firstWhere('id', (int) $lineId) ?? abort(422, 'Linha que não pertence a este documento.');
+                $qty = (float) $g->sum('qty');
+                $left = round((float) $l->qty - ($done[$l->id] ?? 0), 4);
+                if ($qty <= 0 || $qty > $left + 1e-9) abort(422, "Quantidade inválida em «{$l->description}»: por creditar $left.");
+                $lines[] = ['originLineId' => $l->id, 'code' => $l->code, 'description' => $l->description, 'qty' => $qty, 'price' => (float) $l->price,
+                    'discPct' => (float) $l->discPct, 'ivaRate' => (float) $l->ivaRate, 'itemId' => $l->itemId, 'exemptionCode' => $l->exemptionCode, 'exemptionReason' => $l->exemptionReason];
+            }
+            if (!$lines) abort(422, 'Indique pelo menos uma linha a creditar.');
+            $c = Fiscal::calc(['lines' => $lines, 'gdiscPct' => $inv->gdiscPct, 'retPct' => $inv->retPct, 'cativoPct' => $inv->cativoPct,
+                'regime' => $inv->company->ivaRegime ?: 'geral', 'type' => 'NC']);
+            $open = Accounting::r2($inv->amount - $inv->paidAmount);
+            if ($c['recv'] > $open + 0.01) abort(422, "O valor a creditar ({$c['recv']}) excede o que está em aberto ($open).");
+
+            $today = Rules::today();
+            $nc = Invoice::create(['kind' => 'RECEBER', 'docType' => 'NC', 'serie' => (string) $today->year, 'draft' => true, 'docNumber' => 'Rascunho', 'companyId' => $inv->companyId,
+                'contactId' => $inv->contactId, 'counterparty' => $inv->counterparty, 'clientNif' => $inv->clientNif, 'issueDate' => $today, 'dueDate' => $today,
+                'terms' => 'Pronto pagamento', 'notes' => $reason, 'refNumber' => $inv->docNumber, 'originId' => $inv->id, 'gdiscPct' => $inv->gdiscPct, 'retPct' => $inv->retPct,
+                'retAmount' => $c['ret'], 'cativoPct' => $c['cativoPct'], 'cativoAmount' => $c['cativo'], 'subtotal' => $c['net'], 'ivaRate' => max(array_column($c['rows'], 'ivaRate')),
+                'ivaAmount' => $c['tax'], 'grossTotal' => $c['total'], 'amount' => $c['recv'], 'createdBy' => $user->name, 'description' => $reason]);
+            foreach ($c['rows'] as $i => $r) $nc->lines()->create(['pos' => $i] + array_intersect_key($r, array_flip(['originLineId', 'code', 'description', 'qty', 'price', 'discPct', 'ivaRate', 'net', 'tax', 'itemId', 'exemptionCode', 'exemptionReason'])));
+            $nc = self::emitTx($nc->id, $user);
+
+            $A = Accounting::ACC;
+            Accounting::postEntry(['companyId' => $inv->companyId, 'date' => $today, 'source' => 'billing', 'sourceType' => 'invoice', 'sourceId' => $nc->id, 'user' => $user->name,
+                'description' => "Nota de crédito {$nc->docNumber} — {$inv->docNumber}",
+                'lines' => [['code' => $inv->docType === 'FA' ? $A['ADIANTAMENTOS'] : $A['RECEITA'], 'debit' => $c['net']], ['code' => $A['IVA_LIQUIDADO'], 'debit' => $c['tax']],
+                    ['code' => $A['CLIENTES'], 'credit' => $c['recv']], ['code' => $A['RETENCOES'], 'credit' => $c['ret']], ['code' => $A['IVA_DEDUTIVEL'], 'credit' => $c['cativo']]]]);
+
+            $paid = Accounting::r2(min($inv->amount, $inv->paidAmount + $c['recv']));
+            $inv->update(['paidAmount' => $paid, 'creditedAmount' => Accounting::r2($inv->creditedAmount + $c['recv']), 'paidAt' => $paid >= $inv->amount ? $today : null]);
+            return $nc;
+        });
     }
 
     /** Anula: documento fiscal → emite nota de crédito (estorna o lançamento); outros → cancelamento simples. */
@@ -228,7 +321,8 @@ class Billing
                     'retAmount' => $inv->retAmount, 'cativoPct' => $inv->cativoPct, 'cativoAmount' => $inv->cativoAmount, 'subtotal' => $inv->subtotal, 'ivaRate' => $inv->ivaRate,
                     'ivaAmount' => $inv->ivaAmount, 'grossTotal' => $inv->grossTotal ?? $inv->amount, 'amount' => $inv->amount, 'createdBy' => $user->name, 'description' => "Anula {$inv->docNumber}"]);
                 foreach ($lines as $i => $l) $draft->lines()->create(['pos' => $i, 'code' => $l->code, 'description' => $l->description, 'qty' => $l->qty, 'price' => $l->price,
-                    'discPct' => $l->discPct, 'ivaRate' => $l->ivaRate, 'net' => $l->net, 'tax' => $l->tax, 'itemId' => $l->itemId]);
+                    'discPct' => $l->discPct, 'ivaRate' => $l->ivaRate, 'net' => $l->net, 'tax' => $l->tax, 'itemId' => $l->itemId,
+                    'exemptionCode' => $l->exemptionCode ?? null, 'exemptionReason' => $l->exemptionReason ?? null]);
                 $created = self::emitTx($draft->id, $user);
             }
             $e = JournalEntry::where('sourceType', 'invoice')->where('sourceId', $inv->id)->whereNull('reversedOfId')->where('reversed', false)->first();
