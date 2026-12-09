@@ -35,4 +35,23 @@ return [
 
     // WhatsApp comercial do site (só dígitos com indicativo, ex.: 244923000000). Vazio = botão oculto.
     'whatsapp' => preg_replace('/\D+/', '', (string) env('SITE_WHATSAPP', '')),
+
+    // Agente de vendas no WhatsApp (corre dentro do próprio MarkSuite). Os valores vêm do .env; sem token e ID do número fica desligado.
+    'whatsapp_agent' => [
+        'token' => (string) env('WA_TOKEN', ''),                       // token permanente do utilizador do sistema (Meta)
+        'phone_number_id' => (string) env('WA_PHONE_NUMBER_ID', ''),   // ID NUMÉRICO do número (não o número de telefone)
+        'app_secret' => (string) env('WA_APP_SECRET', ''),             // valida a assinatura X-Hub-Signature-256 do webhook
+        'verify_token' => (string) env('WA_VERIFY_TOKEN', ''),         // frase usada na verificação inicial do webhook
+        'graph_version' => (string) env('WA_GRAPH_VERSION', 'v21.0'),
+        // Dono e atendentes: recebem os avisos de lead e podem usar os comandos /leads, /r, /devolver... (só dígitos, com indicativo; separados por vírgula)
+        'owner_phones' => array_values(array_filter(array_map(fn ($p) => preg_replace('/\D+/', '', $p), explode(',', (string) env('OWNER_PHONES', ''))))),
+        'site_url' => rtrim((string) env('SITE_URL', ''), '/'),        // vazio = APP_URL
+        'agent_name' => (string) env('SALES_AGENT_NAME', 'Vendas MarkSuite'),
+        // after_response (recomendado, PHP-FPM) | queue (precisa do cron queue:work) | sync (só testes)
+        'async' => (string) env('WA_ASYNC', 'after_response'),
+        'gemini_key' => (string) env('GEMINI_API_KEY', ''),
+        'gemini_model' => (string) env('GEMINI_MODEL', 'gemini-3.1-flash-lite'),
+        'gemini_thinking' => (string) env('GEMINI_THINKING', 'low'),
+        'max_msgs_per_hour' => (int) env('WA_MAX_MSGS_HOUR', 40),     // protege o custo da IA por cliente
+    ],
 ];
