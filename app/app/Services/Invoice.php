@@ -33,9 +33,9 @@ class Invoice
         $e = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         $kz = fn ($n) => number_format((float) $n, 2, ',', '.') . ' Kz';
         $rows = '';
-        foreach ($items as $i) {
+        foreach (\App\Support\Packs::lines($items, (float) $o->total) as $i) { // pacote: uma linha com o total e os módulos, sem preço por módulo
             $per = !empty($i['until']) ? 'Válido até ' . \Carbon\Carbon::parse($i['until'])->format('d/m/Y') : '1 mês';
-            $rows .= '<tr><td>' . $e($i['label']) . '</td><td>' . $e($per) . '</td><td class="r">' . $kz($i['price']) . '</td></tr>';
+            $rows .= '<tr><td>' . $e($i['label']) . ($i['detail'] !== '' ? '<br><span class="mut">' . $e($i['detail']) . '</span>' : '') . '</td><td>' . $e($per) . '</td><td class="r">' . ($i['price'] !== null ? $kz($i['price']) : '') . '</td></tr>';
         }
         $html = '<html><head><meta charset="utf-8"><style>body{font-family:DejaVu Sans,sans-serif;font-size:12px;color:#111}h1{font-size:20px;margin:0}table{width:100%;border-collapse:collapse;margin-top:14px}'
             . 'th,td{padding:7px 6px;border-bottom:1px solid #ddd;text-align:left}.r{text-align:right}.mut{color:#666;font-size:11px}.box{width:48%;display:inline-block;vertical-align:top}</style></head><body>'
@@ -91,7 +91,7 @@ class Invoice
         $e = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         $kz = fn ($n) => number_format((float) $n, 2, ',', '.') . ' Kz';
         $rows = '';
-        foreach ($items as $i) $rows .= '<tr><td>' . $e($i['label']) . '</td><td>1 mês</td><td class="r">' . $kz($i['price']) . '</td></tr>';
+        foreach (\App\Support\Packs::lines($items, (float) $o->total) as $i) $rows .= '<tr><td>' . $e($i['label']) . ($i['detail'] !== '' ? '<br><span class="mut">' . $e($i['detail']) . '</span>' : '') . '</td><td>1 mês</td><td class="r">' . ($i['price'] !== null ? $kz($i['price']) : '') . '</td></tr>';
         $png = $pay['iban'] !== '' ? self::qrPng(self::payQrText($o, $pay)) : '';
         $qr = $png ? '<img src="' . $png . '" width="150" height="150">' : '';
         $html = '<html><head><meta charset="utf-8"><style>body{font-family:DejaVu Sans,sans-serif;font-size:12px;color:#111}h1{font-size:20px;margin:0}table{width:100%;border-collapse:collapse;margin-top:14px}'

@@ -39,19 +39,19 @@
     els.forEach(function (el) { io.observe(el); });
   } else { els.forEach(function (el) { el.classList.add('on'); }); }
 
-  // ---------- carrinho ----------
-  var KEY = 'ms_cart', VALID = /^[a-z]{2,12}$/, cart = [];
+  // ---------- carrinho (só pacotes fechados: um pacote de cada vez, sem preço por módulo) ----------
+  var KEY = 'ms_cart', VALID = /^[a-z]{3,12}$/, cart = [];
   try { cart = JSON.parse(localStorage.getItem(KEY) || '[]'); if (!Array.isArray(cart)) cart = []; } catch (e) { cart = []; }
-  cart = cart.filter(function (i) { return i && VALID.test(i.key) && isFinite(i.price) && i.price > 0; });
+  // carrinhos antigos (por módulo) ficam vazios
+  cart = cart.filter(function (i) { return i && VALID.test(i.pack) && isFinite(i.price) && i.price > 0 && Array.isArray(i.mods); }).slice(0, 1);
   function save() { try { localStorage.setItem(KEY, JSON.stringify(cart)); } catch (e) {} }
   function kz(n) { return Math.round(n).toLocaleString('pt-PT') + ' Kz'; }
-  function has(k) { return cart.some(function (i) { return i.key === k; }); }
+  function has(k) { return cart.some(function (i) { return i.pack === k; }); }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function packOf(b) { return { pack: b.getAttribute('data-pack'), name: b.getAttribute('data-name'), price: parseFloat(b.getAttribute('data-price')), mods: (b.getAttribute('data-mods') || '').split('|').filter(Boolean) }; }
 
-  // preços e nomes do carrinho seguem sempre o que a página mostra agora
-  var catalog = {};
-  $$('.addcart[data-key][data-price]').forEach(function (b) { catalog[b.getAttribute('data-key')] = { name: b.getAttribute('data-name'), price: parseFloat(b.getAttribute('data-price')) }; });
-  cart.forEach(function (i) { var c = catalog[i.key]; if (c && c.price > 0) { i.price = c.price; i.name = c.name || i.name; } });
+  // preço, nome e módulos do pacote seguem sempre o que a página mostra agora
+  $$('.addcart-pack[data-pack]').forEach(function (b) { var p = packOf(b); cart.forEach(function (i, n) { if (i.pack === p.pack && p.price > 0) cart[n] = p; }); });
 
   var count = $('#cartCount'), list = $('#cartList'), total = $('#cartTotal'), go = $('#cartGo'), drawer = $('#cart'), bg = $('#cartBg'), toastEl = $('#toast'), tt;
   function toast(msg) {
@@ -61,12 +61,11 @@
   }
   function render() {
     $$('.cartCount').forEach(function (c) { c.textContent = cart.length; c.hidden = cart.length === 0; });
-    $$('.addcart').forEach(function (b) { b.classList.toggle('added', has(b.getAttribute('data-key'))); });
-    $$('.addcart-plan').forEach(function (b) { var ks = b.getAttribute('data-keys').split(','); b.classList.toggle('added', ks.every(has)); });
+    $$('.addcart-pack').forEach(function (b) { b.classList.toggle('added', has(b.getAttribute('data-pack'))); });
     if (!list) return;
     list.innerHTML = cart.length ? cart.map(function (i) {
-      return '<div class="ci"><div><strong>' + esc(i.name) + '</strong><small>' + kz(i.price) + ' / mês</small></div><button type="button" class="rm" data-rm="' + esc(i.key) + '" aria-label="Remover ' + esc(i.name) + '">✕</button></div>';
-    }).join('') : '<p class="empty">O carrinho está vazio.<br>Adicione módulos com o botão <b>Adicionar ao carrinho</b>.</p>';
+      return '<div class="ci"><div><strong>Pacote ' + esc(i.name) + '</strong><small>' + i.mods.length + ' módulos: ' + esc(i.mods.join(', ')) + '</small></div><button type="button" class="rm" data-rm="' + esc(i.pack) + '" aria-label="Remover o pacote ' + esc(i.name) + '">✕</button></div>';
+    }).join('') : '<p class="empty">O carrinho está vazio.<br>Escolha um pacote em <b>Preços e pacotes</b>.</p>';
     if (total) total.textContent = kz(cart.reduce(function (s, i) { return s + i.price; }, 0));
     if (go) go.classList.toggle('off', !cart.length);
   }
@@ -78,26 +77,19 @@
   }
   document.addEventListener('click', function (e) {
     var t = e.target; if (!t.closest) return;
-    var add = t.closest('.addcart');
+    var add = t.closest('.addcart-pack');
     if (add) {
       e.preventDefault();
-      var k = add.getAttribute('data-key');
-      if (has(k)) { cart = cart.filter(function (i) { return i.key !== k; }); toast('Removido do carrinho'); }
-      else { var p = parseFloat(add.getAttribute('data-price')); if (VALID.test(k) && p > 0) { cart.push({ key: k, name: add.getAttribute('data-name') || k, price: p }); toast('Adicionado ao carrinho'); } }
-      save(); render(); return;
-    }
-    var plan = t.closest('.addcart-plan');
-    if (plan) {
-      e.preventDefault();
-      plan.getAttribute('data-keys').split(',').forEach(function (k) { var c = catalog[k]; if (c && VALID.test(k) && c.price > 0 && !has(k)) cart.push({ key: k, name: c.name || k, price: c.price }); });
-      save(); render(); toast('Módulos adicionados ao carrinho'); openCart(true); return;
+      var p = packOf(add); // um pacote de cada vez: escolher outro substitui
+      if (VALID.test(p.pack) && p.price > 0) { cart = [p]; save(); render(); toast('Pacote ' + p.name + ' no carrinho'); openCart(true); }
+      return;
     }
     var rm = t.closest('[data-rm]');
-    if (rm) { cart = cart.filter(function (i) { return i.key !== rm.getAttribute('data-rm'); }); save(); render(); return; }
+    if (rm) { cart = cart.filter(function (i) { return i.pack !== rm.getAttribute('data-rm'); }); save(); render(); return; }
     if (t.closest('.cartOpen')) { openCart(true); return; }
     if (t.closest('#cartClose') || t === bg) { openCart(false); return; }
     if (t.closest('#cartClear')) { cart = []; save(); render(); return; }
-    if (t.closest('#cartGo.off')) { e.preventDefault(); toast('Adicione pelo menos um módulo'); }
+    if (t.closest('#cartGo.off')) { e.preventDefault(); toast('Escolha um pacote'); }
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') openCart(false); });
   render();

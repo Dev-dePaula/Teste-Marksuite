@@ -19,6 +19,15 @@ class Modules
 
     public const BASE = ['cc', 'emp', 'conf', 'tut', 'mon', 'mod'];
 
+    /**
+     * Módulos escondidos de todo o sistema (venda, site, pacotes, testes e menu de TODAS as contas) até estarem prontos.
+     * Os dados e o que está gravado em `tenants.modules` ficam intactos: para reactivar basta tirar de MODULES_HIDDEN (.env).
+     */
+    public static function hidden(): array { return (array) config('marksuite.hidden_modules', ['fat', 'uni']); }
+
+    /** Módulos que existem para venda/uso agora (catálogo sem os escondidos). */
+    public static function visible(): array { return array_values(array_diff(array_keys(self::CATALOG), self::hidden())); }
+
     /** primeiro segmento da rota /api/... => módulos que dão acesso (qualquer um). Rotas não listadas são livres (base). */
     public const ROUTES = [
         'opportunities' => ['crm'], 'prospect' => ['prosp'], 'projects' => ['proj'],
@@ -54,6 +63,12 @@ class Modules
 
     /** Módulos que a empresa pode usar agora: durante o teste, todos; depois, só os comprados (e ainda válidos). */
     public static function of($tenant): array
+    {
+        return array_values(array_diff(self::ofAll($tenant), self::hidden()));
+    }
+
+    /** Como of(), mas sem esconder os módulos ocultos (hidden()). */
+    private static function ofAll($tenant): array
     {
         if (self::trialActive($tenant)) return self::keys();
         $list = self::purchased($tenant);

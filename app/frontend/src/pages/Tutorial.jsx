@@ -4,7 +4,7 @@ import { PageHead } from '../ui.jsx';
 // Para adicionar um vídeo: copie o .mp4 para app/public/tutoriais/ e preencha `src: '/tutoriais/ficheiro.mp4'`
 // (ou, em alternativa, `youtube: 'ID_DO_VIDEO'`). Sem src/youtube, a aula aparece como "Em breve".
 // `go` abre o módulo correspondente no sistema.
-const LESSONS = [
+const ALL_LESSONS = [
   { id: 'inicio', title: 'Visão geral do sistema', mod: 'cc', dur: '', desc: 'Um passeio pelo menu, pelo Centro de Comando e pela forma como os módulos se ligam.', src: '', youtube: '', poster: '' },
   { id: 'empresa', title: 'Configurar a sua empresa', mod: 'conf', dur: '', desc: 'Preencha os dados da empresa (NIF, morada, logótipo), IVA e utilizadores da equipa.', src: '', youtube: '', poster: '' },
   { id: 'crm', title: 'Clientes e oportunidades (CRM)', mod: 'crm', dur: '', desc: 'Registe clientes, crie oportunidades e acompanhe o funil comercial.', src: '', youtube: '', poster: '' },
@@ -28,7 +28,9 @@ function Player({ l }) {
   return <div style={{ width: '100%', aspectRatio: '16/9', borderRadius: 10, background: 'var(--line)', display: 'grid', placeItems: 'center', color: 'var(--muted)', fontWeight: 600 }}>Vídeo em breve</div>;
 }
 
-export default function Tutorial({ go }) {
+export default function Tutorial({ go, user }) {
+  const allowed = user?.tenant?.modules;
+  const LESSONS = ALL_LESSONS.filter((l) => !allowed || ['cc', 'conf'].includes(l.mod) || allowed.includes(l.mod));
   const [sel, setSel] = useState(LESSONS[0].id);
   const cur = LESSONS.find((l) => l.id === sel);
   return (

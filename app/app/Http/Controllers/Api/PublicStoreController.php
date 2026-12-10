@@ -7,7 +7,7 @@ use App\Http\Controllers\SuperAdminController;
 use App\Models\ModuleOrder;
 use App\Models\User;
 use App\Services\{ModuleMail, Provisioning, Security, Store};
-use App\Support\Modules;
+use App\Support\Packs;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -29,23 +29,19 @@ class PublicStoreController extends Controller
         // Campo-armadilha: um humano nunca o preenche.
         if (filled($r->input('fax'))) { Security::event('CHECKOUT_BOT', $r->ip(), null, 'honeypot'); abort(422, 'Pedido inválido.'); }
         $d = $r->validate([
-            'modules' => 'required|array|min:1|max:20', 'modules.*' => 'string|in:' . implode(',', Modules::keys()),
+            'pack' => 'required|string|in:' . implode(',', Packs::keys()),
             'companyName' => 'required|string|min:2|max:120', 'nif' => 'required|string|min:5|max:30',
             'name' => 'required|string|min:2|max:120', 'email' => 'required|email|max:190',
             'phone' => 'nullable|string|max:40', 'address' => 'nullable|string|max:250',
             'terms' => 'accepted',
-        ], ['terms.accepted' => 'Para continuar, aceite os Termos de Utilização e a Política de Privacidade.'        ]);
+        ], ['terms.accepted' => 'Para continuar, aceite os Termos de Utilização e a Política de Privacidade.', 'pack.required' => 'Escolha um pacote.', 'pack.in' => 'Escolha um pacote.']);
         if (!Store::configured()) abort(422, 'Os pagamentos ainda não estão disponíveis. Contacte a equipe MarkSuite.');
         $email = strtolower($d['email']);
 
-        // Preços sempre do servidor; módulo sem preço não se compra.
-        $prices = Store::prices(); $items = []; $total = 0.0;
-        foreach (array_unique($d['modules']) as $k) {
-            if (!Store::available($k)) abort(422, Modules::CATALOG[$k] . Store::UNAVAILABLE);
-            if ($prices[$k] === null) abort(422, Modules::CATALOG[$k] . ': preço ainda não definido.');
-            $items[] = ['module' => $k, 'label' => Modules::CATALOG[$k], 'price' => $prices[$k], 'renew' => false];
-            $total += $prices[$k];
-        }
+        // Só pacotes fechados: preço e módulos vêm sempre do servidor.
+        $pack = Packs::get($d['pack']);
+        if (!$pack || !$pack['modules']) abort(422, 'Este pacote não está disponível.');
+        $items = Packs::items($pack['key']); $total = $pack['price'];
 
         // Email já registado: cliente existente entra no sistema; compra pendente recebe de novo o link de pagamento.
         if ($existing = User::where('email', $email)->first()) {

@@ -184,6 +184,7 @@ class SiteModules
         $imgs = DB::table('site_images')->whereNotNull('module')->orderBy('id')->get()->groupBy('module');
         $out = [];
         foreach (Modules::CATALOG as $k => $name) {
+            if (in_array($k, Modules::hidden(), true)) continue; // escondido de todo o sistema (nem o super admin o edita até ser reactivado)
             [$cat, $icon, $mock, $tag, $items] = self::DATA[$k];
             $o = $ov[$k] ?? null;
             $visible = !$o || (bool) $o->visible;

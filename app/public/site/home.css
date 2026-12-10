@@ -507,3 +507,9 @@ footer h4 { margin:0 0 14px; font-size:13px; }
 
 .btn-wa{background:#25D366;color:#073B1B;border-color:#25D366;font-weight:700}
 .btn-wa:hover{background:#1ebe5a}
+/* pacotes fechados: botão "Adicionar ao carrinho" / "✓ No carrinho" */
+.addcart-pack{margin-top:auto;gap:7px}
+.addcart-pack .a-in{display:none}
+.addcart-pack.added .a-in{display:inline}
+.addcart-pack.added .a-add{display:none}
+.addcart-pack.added{background:var(--green)!important;color:#fff!important;border-color:var(--green)!important}

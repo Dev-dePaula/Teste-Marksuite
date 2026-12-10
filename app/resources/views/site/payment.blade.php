@@ -41,7 +41,7 @@
     </div>
     <aside class="ck-side">
       <h3>Encomenda {{ $o->reference }}</h3>
-      @foreach ($items as $i)<div class="si"><span>{{ $i['label'] }}</span><b>{{ $kz($i['price']) }}</b></div>@endforeach
+      @foreach (\App\Support\Packs::lines($items, (float) $o->total) as $i)<div class="si"><span>{{ $i['label'] }}@if ($i['detail'] !== '')<br><small>{{ $i['detail'] }}</small>@endif</span><b>{{ $i['price'] !== null ? $kz($i['price']) : '' }}</b></div>@endforeach
       <div class="ck-total"><span>Total</span><strong>{{ $kz($o->total) }}</strong></div>
       <p class="mut-s">Subscrição mensal, activa por 1 mês após a confirmação.</p>
     </aside>

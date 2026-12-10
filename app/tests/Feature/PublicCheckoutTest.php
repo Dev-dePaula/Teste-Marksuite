@@ -13,13 +13,12 @@ class PublicCheckoutTest extends TestCase
 {
     use RefreshDatabase;
 
-    private array $body = ['modules' => ['fat', 'cont'], 'companyName' => 'Cliente Novo Lda', 'nif' => '5417000000', 'name' => 'Ana Silva', 'email' => 'ana@novo.test', 'phone' => '923000000', 'address' => 'Luanda', 'terms' => '1'];
+    private array $body = ['pack' => 'start', 'companyName' => 'Cliente Novo Lda', 'nif' => '5417000000', 'name' => 'Ana Silva', 'email' => 'ana@novo.test', 'phone' => '923000000', 'address' => 'Luanda', 'terms' => '1'];
 
     private function setup_store(): void
     {
         config(['marksuite.default_modules' => []]);
         DB::table('platform_settings')->insert([['key' => 'iban', 'value' => 'AO06004000001234567890123'], ['key' => 'bank', 'value' => 'BAI'], ['key' => 'holder', 'value' => 'MarkSuite Lda']]);
-        DB::table('module_prices')->insert([['module' => 'fat', 'price' => 25000], ['module' => 'cont', 'price' => 40000]]);
         $this->artisan('superadmin:create', ['email' => 'dono@marksuite.test', '--password' => 'SenhaForte2026x'])->assertSuccessful();
     }
 
@@ -31,11 +30,12 @@ class PublicCheckoutTest extends TestCase
         $this->setup_store();
 
         // páginas públicas, sem botões de entrar / criar conta
-        $this->get('/home')->assertOk()->assertDontSee('Entrar')->assertDontSee('/app/?register', false);
-        $this->get('/home/checkout?add=fat')->assertOk()->assertSee('Dados da sua empresa')->assertSee('Criar conta e ver o IBAN')->assertSee('Finalizar compra');
+        $this->get('/home')->assertOk()->assertDontSee('/app/?register', false)->assertSee('data-pack="start"', false);
+        $this->get('/home/checkout?pacote=start')->assertOk()->assertSee('data-packs', false)->assertSee('Dados da sua empresa')->assertSee('Criar conta e ver o IBAN')->assertSee('Finalizar compra');
 
-        // preço do cliente é ignorado; módulo sem preço recusado
-        $this->postJson('/api/public/checkout', ['modules' => ['crm']] + $this->body)->assertStatus(422);
+        // preço do cliente é ignorado; só se compram pacotes
+        $this->postJson('/api/public/checkout', ['pack' => 'xyz'] + $this->body)->assertStatus(400); // validação
+        $this->postJson('/api/public/checkout', ['modules' => ['fat']] + array_diff_key($this->body, ['pack' => 1]))->assertStatus(400);
         $this->postJson('/api/public/checkout', $this->body + ['fax' => 'robot'])->assertStatus(422); // honeypot
         $res = $this->postJson('/api/public/checkout', $this->body + ['total' => 1])->assertCreated();
         $token = $res->json('token');
@@ -45,12 +45,12 @@ class PublicCheckoutTest extends TestCase
         $t = Tenant::first();
         $this->assertTrue((bool) $t->pendingPayment);
         $this->assertSame('basico', $t->plan);
-        $this->assertSame(65000, (int) DB::table('module_orders')->value('total'));
+        $this->assertSame(79950, (int) DB::table('module_orders')->value('total'));
         $this->assertNotSame($token, DB::table('module_orders')->value('payTokenHash')); // só o hash fica guardado
         $this->assertSame('5417000000', DB::table('companies')->value('nif')); // NIF pré-preenchido
 
         // email com utilizador + palavra-passe temporária + link de pagamento
-        $mail = $this->mails()[0]->toString();
+        $mail = quoted_printable_decode($this->mails()[0]->toString());
         $this->assertStringContainsString('ana@novo.test', $mail);
         $this->assertStringContainsString("/home/pagamento/$token", $mail);
         preg_match('/Palavra-passe tempor[^:]*:\s*(\S+)/u', $mail, $m);
@@ -61,7 +61,7 @@ class PublicCheckoutTest extends TestCase
         $this->assertSame('PAYMENT_PENDING', $login->json('code'));
 
         // página de pagamento por token: IBAN, referência, sem login
-        $this->get("/home/pagamento/$token")->assertOk()->assertSee('AO06004000001234567890123')->assertSee('MS-00001')->assertSee('Enviámos os seus dados de acesso');
+        $this->get("/home/pagamento/$token")->assertOk()->assertSee('AO06004000001234567890123')->assertSee('MS-00001')->assertSee('Pacote Start')->assertSee('Enviámos os seus dados de acesso');
         $this->get('/home/pagamento/' . str_repeat('a', 48))->assertNotFound();
 
         // comprovativo (só PDF/imagem) -> aviso ao dono
@@ -78,7 +78,7 @@ class PublicCheckoutTest extends TestCase
         $this->get('/superadmin/empresas')->assertSee('aguarda pagamento');
         $this->post("/superadmin/encomendas/$oid", ['action' => 'confirm'])->assertRedirect();
         $this->assertFalse((bool) Tenant::first()->pendingPayment);
-        $this->assertEqualsCanonicalizing(['fat', 'cont'], Tenant::first()->modules);
+        $this->assertEqualsCanonicalizing(['crm', 'fat', 'fin', 'proj', 'pes'], Tenant::first()->modules);
         $this->assertStringContainsString('libertado', $this->mails()[array_key_last($this->mails())]->toString());
         $this->get("/home/pagamento/$token")->assertSee('Pagamento confirmado');
 

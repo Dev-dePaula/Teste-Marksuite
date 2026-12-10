@@ -100,8 +100,8 @@ function Shell({ user, onLogout }) {
   const Page = (NAVX.find((n) => n[0] === page) || NAVX[0])[3];
   const t = user.tenant || {};
   const trialBar = t.plan !== 'teste' ? null
-    : t.trialExpired ? { kind: 'bad', text: 'O seu teste terminou. Continua a poder entrar, mas só com os módulos base.', cta: 'Escolher módulos' }
-    : (t.trialDaysLeft != null && t.trialDaysLeft <= 2) ? { kind: 'warn', text: t.trialDaysLeft <= 1 ? 'Falta 1 dia para o fim do seu teste grátis.' : 'Faltam 2 dias para o fim do seu teste grátis.', cta: 'Escolher módulos' } : null;
+    : t.trialExpired ? { kind: 'bad', text: 'O seu teste terminou. Continua a poder entrar, mas só com os módulos base.', cta: 'Escolher pacote' }
+    : (t.trialDaysLeft != null && t.trialDaysLeft <= 2) ? { kind: 'warn', text: t.trialDaysLeft <= 1 ? 'Falta 1 dia para o fim do seu teste grátis.' : 'Faltam 2 dias para o fim do seu teste grátis.', cta: 'Escolher pacote' } : null;
   const h = now.getHours();
   const greet = h < 12 ? 'Bom dia' : h < 19 ? 'Boa tarde' : 'Boa noite';
   const weekday = now.toLocaleDateString('pt-PT', { weekday: 'long' });

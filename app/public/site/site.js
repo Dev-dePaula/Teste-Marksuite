@@ -76,22 +76,17 @@
   var hv=$('.hero-vis');
   if(hv&&window.matchMedia&&window.matchMedia('(hover:hover)').matches){document.addEventListener('mousemove',function(e){var x=e.clientX/innerWidth-.5,y=e.clientY/innerHeight-.5;hv.style.transform='translate('+(x*-22)+'px,'+(y*-16)+'px)';});}
 
-  // ---------- carrinho ----------
+  // ---------- carrinho (só pacotes fechados: um pacote de cada vez, sem preço por módulo; partilhado com a home) ----------
   var KEY = 'ms_cart';
   var cart = [];
   try { cart = JSON.parse(localStorage.getItem('ms_cart') || '[]'); if (!Array.isArray(cart)) cart = []; } catch (e) { cart = []; }
-  var VALID = /^[a-z]{2,12}$/;
-  cart = cart.filter(function (i) { return i && VALID.test(i.key) && isFinite(i.price) && i.price > 0; });
+  var VALID = /^[a-z]{3,12}$/;
+  // carrinhos antigos (por módulo) ficam vazios
+  cart = cart.filter(function (i) { return i && VALID.test(i.pack) && isFinite(i.price) && i.price > 0 && Array.isArray(i.mods); }).slice(0, 1);
 
   function save() { try { localStorage.setItem(KEY, JSON.stringify(cart)); } catch (e) { /* sem armazenamento */ } }
   function kz(n) { return Math.round(n).toLocaleString('pt-PT') + ' Kz'; }
-  function has(k) { return cart.some(function (i) { return i.key === k; }); }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-
-  // actualiza preços/nomes do carrinho com o que a página mostra agora
-  $$('[data-key][data-price]').forEach(function (b) {
-    cart.forEach(function (i) { if (i.key === b.getAttribute('data-key')) { i.price = parseFloat(b.getAttribute('data-price')) || i.price; i.name = b.getAttribute('data-name') || i.name; } });
-  });
 
   var count = $('#cartCount'), list = $('#cartList'), total = $('#cartTotal'), go = $('#cartGo'), drawer = $('#cart'), bg = $('#cartBg');
   var toastEl = $('#toast'), tt;
@@ -103,13 +98,12 @@
 
   function render() {
     if (count) { count.textContent = cart.length; count.hidden = cart.length === 0; }
-    $$('.addcart,.addcart-inline').forEach(function (b) { b.classList.toggle('added', has(b.getAttribute('data-key'))); });
     if (!list) return;
     if (!cart.length) {
-      list.innerHTML = '<p class="empty">O carrinho está vazio.<br>Adicione módulos com o botão <b>+ Carrinho</b>.</p>';
+      list.innerHTML = '<p class="empty">O carrinho está vazio.<br><a href="/home#precos">Escolher um pacote</a></p>';
     } else {
       list.innerHTML = cart.map(function (i) {
-        return '<div class="ci"><div><strong>' + esc(i.name) + '</strong><small>' + kz(i.price) + ' / mês</small></div><button type="button" class="rm" data-rm="' + esc(i.key) + '" aria-label="Remover ' + esc(i.name) + '">✕</button></div>';
+        return '<div class="ci"><div><strong>Pacote ' + esc(i.name) + '</strong><small>' + i.mods.length + ' módulos: ' + esc(i.mods.join(', ')) + '</small></div><button type="button" class="rm" data-rm="' + esc(i.pack) + '" aria-label="Remover o pacote ' + esc(i.name) + '">✕</button></div>';
       }).join('');
     }
     var sum = cart.reduce(function (s, i) { return s + i.price; }, 0);
@@ -129,23 +123,12 @@
   }
 
   document.addEventListener('click', function (e) {
-    var add = e.target.closest ? e.target.closest('.addcart,.addcart-inline') : null;
-    if (add) {
-      e.preventDefault();
-      var k = add.getAttribute('data-key');
-      if (has(k)) { cart = cart.filter(function (i) { return i.key !== k; }); toast('Removido do carrinho'); }
-      else {
-        var p = parseFloat(add.getAttribute('data-price'));
-        if (VALID.test(k) && p > 0) { cart.push({ key: k, name: add.getAttribute('data-name') || k, price: p }); toast('Adicionado ao carrinho'); }
-      }
-      save(); render(); return;
-    }
     var rm = e.target.closest ? e.target.closest('[data-rm]') : null;
-    if (rm) { cart = cart.filter(function (i) { return i.key !== rm.getAttribute('data-rm'); }); save(); render(); return; }
+    if (rm) { cart = cart.filter(function (i) { return i.pack !== rm.getAttribute('data-rm'); }); save(); render(); return; }
     if (e.target.closest && e.target.closest('#cartOpen')) { openCart(true); return; }
     if (e.target.closest && (e.target.closest('#cartClose') || e.target === bg)) { openCart(false); return; }
     if (e.target.closest && e.target.closest('#cartClear')) { cart = []; save(); render(); return; }
-    if (e.target.closest && e.target.closest('#cartGo.off')) { e.preventDefault(); toast('Adicione pelo menos um módulo'); }
+    if (e.target.closest && e.target.closest('#cartGo.off')) { e.preventDefault(); toast('Escolha um pacote'); }
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') openCart(false); });
   render();

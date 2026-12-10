@@ -25,8 +25,9 @@ class LandingController extends Controller
     /** Carrinho + dados da empresa + pagar, tudo numa página pública (sem entrar no sistema). */
     public function checkout()
     {
-        $mods = SiteModules::all();
-        return view('site.checkout', ['mods' => $mods, 'priced' => collect($mods)->filter(fn ($m) => $m['price'])->map(fn ($m) => ['name' => $m['name'], 'price' => (float) $m['price']])->all()]);
+        // Só pacotes fechados: preço do pacote e lista de módulos (sem preço por módulo)
+        $packs = collect(\App\Support\Packs::all())->mapWithKeys(fn ($p) => [$p['key'] => ['name' => $p['name'], 'price' => $p['price'], 'mods' => array_column($p['modules'], 'label')]])->all();
+        return view('site.checkout', ['mods' => SiteModules::all(), 'packs' => $packs]);
     }
 
     /** Teste grátis: formulário de cadastro da empresa. */

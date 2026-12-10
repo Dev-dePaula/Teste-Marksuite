@@ -22,10 +22,9 @@ class RenewalTest extends TestCase
         Storage::fake('local');
         $this->artisan('superadmin:create', ['email' => 'dono@marksuite.test', '--password' => 'SenhaForte2026x'])->assertSuccessful();
         DB::table('platform_settings')->insert([['key' => 'iban', 'value' => 'AO06004000001234567890123'], ['key' => 'issuer_name', 'value' => 'MarkSuite Lda'], ['key' => 'issuer_nif', 'value' => '5000000000']]);
-        DB::table('module_prices')->insert(['module' => 'fat', 'price' => 25000]);
         $reg = $this->postJson('/api/auth/register', ['companyName' => 'Cliente Lda', 'name' => 'Ana', 'email' => 'ana@c.test', 'password' => 'Segura12345x'])->assertCreated();
         $h = ['Authorization' => 'Bearer ' . $reg->json('token'), 'Accept' => 'application/json'];
-        $body = ['modules' => ['fat'], 'billName' => 'Cliente Lda', 'billNif' => '5417000000', 'billEmail' => 'fatura@c.test'];
+        $body = ['pack' => 'start', 'billName' => 'Cliente Lda', 'billNif' => '5417000000', 'billEmail' => 'fatura@c.test'];
 
         $o = $this->postJson('/api/store/orders', $body, $h)->assertCreated();
         $before = $this->mails();
@@ -48,7 +47,7 @@ class RenewalTest extends TestCase
 
         // dentro da janela de 30 dias já se pode renovar; a validade soma-se
         $this->app['auth']->forgetGuards();
-        $t->update(['modulesExpiry' => ['fat' => now()->addDays(10)->toDateTimeString()]]);
+        $t->update(['modulesExpiry' => array_fill_keys($t->modules, now()->addDays(10)->toDateTimeString())]);
         $r = $this->postJson('/api/store/orders', $body, $h)->assertCreated();
         $this->post('/superadmin/encomendas/' . $r->json('id'), ['action' => 'confirm'])->assertRedirect();
         $this->assertGreaterThan(now()->addDays(38)->toDateTimeString(), Tenant::first()->modulesExpiry['fat']);

@@ -20,11 +20,11 @@ export default function Onboarding({ go, user }) {
     ['Preencher os dados da empresa (NIF, morada, contactos, IBAN)', dataOk, () => (can(user, 'billing') ? setForm(true) : go('emp')), 'Preencher'],
     ['Registar a equipa', (people.data || []).length > 0, () => go('pes'), 'Adicionar'],
     ['Criar o primeiro cliente / oportunidade', (opps.data || []).length > 0, () => go('crm'), 'Criar'],
-    ['Emitir a primeira factura', (invoices.data || []).length > 0, () => go('fat'), 'Emitir'],
+    ...(user?.tenant?.modules && !user.tenant.modules.includes('fat') ? [] : [['Emitir a primeira factura', (invoices.data || []).length > 0, () => go('fat'), 'Emitir']]),
     ['Ver o vídeo tutorial do sistema', false, () => go('tut'), 'Ver tutorial'],
   ];
   const done = steps.filter((s) => s[1]).length;
-  if (steps.slice(0, 4).every((s) => s[1])) return null;
+  if (steps.slice(0, -1).every((s) => s[1])) return null; // o tutorial (último) não conta
 
   return (
     <div className="panel" style={{ marginTop: 14 }}>

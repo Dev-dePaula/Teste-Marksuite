@@ -5,7 +5,7 @@
 <h2>{{ $o->reference }} <span class="tag">{{ $o->status }}</span></h2>
 <div class="cols">
 <div class="card"><h3>Encomenda</h3>
-<div class="tw"><table><tr><th>Módulo</th><th>Preço</th></tr>@foreach ($items as $i)<tr><td>{{ $i['label'] }}</td><td>{{ number_format($i['price'], 2, ',', '.') }} Kz</td></tr>@endforeach
+<div class="tw"><table><tr><th>Pacote / módulo</th><th>Preço</th></tr>@foreach (\App\Support\Packs::lines($items, (float) $o->total) as $i)<tr><td>{{ $i['label'] }}@if ($i['detail'] !== '')<br><small>{{ $i['detail'] }}</small>@endif</td><td>{{ $i['price'] !== null ? number_format($i['price'], 2, ',', '.') . ' Kz' : '' }}</td></tr>@endforeach
 <tr><th>Total</th><th>{{ number_format($o->total, 2, ',', '.') }} Kz</th></tr></table></div>
 <p class="mut">Empresa: @if ($tenant)<a href="/superadmin/empresas/{{ $tenant->id }}">{{ $tenant->name }}</a>@else{{ $o->billName }} <span class="bad">(empresa excluída)</span>@endif · criada em {{ \Carbon\Carbon::parse($o->createdAt)->format('d/m/Y H:i') }}</p>
 @if ($o->invoiceNumber)<p><a class="btn" target="_blank" rel="noopener" href="/superadmin/encomendas/{{ $o->id }}/fatura">Ver comprovativo de pagamento emitido {{ $o->invoiceNumber }}</a></p>@endif

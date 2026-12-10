@@ -3,39 +3,40 @@
   var root = document.getElementById('ck');
   if (!root) return;
   var $ = function (s) { return document.querySelector(s); };
-  var priced = {};
-  try { priced = JSON.parse(root.getAttribute('data-priced') || '{}'); } catch (e) { priced = {}; }
+  var packs = {};
+  try { packs = JSON.parse(root.getAttribute('data-packs') || '{}'); } catch (e) { packs = {}; }
 
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function kz(n) { return Math.round(n).toLocaleString('pt-PT') + ' Kz'; }
 
-  // carrinho guardado no navegador; os preços vêm sempre do servidor (data-priced)
-  var keys = [];
-  try { keys = JSON.parse(localStorage.getItem('ms_cart') || '[]').map(function (i) { return i.key; }); } catch (e) { keys = []; }
-  var add = new URLSearchParams(location.search).get('add');
-  if (add && /^[a-z]{2,12}$/.test(add) && keys.indexOf(add) < 0) keys.push(add);
-  keys = keys.filter(function (k, i) { return priced[k] && keys.indexOf(k) === i; });
+  // só pacotes fechados: um pacote no carrinho; preço e módulos vêm sempre do servidor (data-packs), sem preço por módulo
+  var pack = null;
+  try { var c = JSON.parse(localStorage.getItem('ms_cart') || '[]'); pack = c && c[0] && c[0].pack; } catch (e) { pack = null; }
+  var q = new URLSearchParams(location.search).get('pacote');
+  if (q && /^[a-z]{3,12}$/.test(q)) pack = q;
+  if (!packs[pack]) pack = null;
   if (location.search) history.replaceState({}, '', location.pathname);
 
   function save() {
-    try { localStorage.setItem('ms_cart', JSON.stringify(keys.map(function (k) { return { key: k, name: priced[k].name, price: priced[k].price }; }))); } catch (e) { /* ignorar */ }
+    try { localStorage.setItem('ms_cart', JSON.stringify(pack ? [{ pack: pack, name: packs[pack].name, price: packs[pack].price, mods: packs[pack].mods }] : [])); } catch (e) { /* ignorar */ }
   }
   save();
 
-  function total() { return keys.reduce(function (s, k) { return s + priced[k].price; }, 0); }
+  function total() { return pack ? packs[pack].price : 0; }
   function render() {
-    var list = $('#ckList');
-    list.innerHTML = keys.length ? keys.map(function (k) {
-      return '<div class="ci"><div><strong>' + esc(priced[k].name) + '</strong><small>' + kz(priced[k].price) + ' / mês</small></div><button type="button" class="rm" data-rm="' + esc(k) + '" aria-label="Remover ' + esc(priced[k].name) + '">✕</button></div>';
-    }).join('') : '<p class="empty">O carrinho está vazio. <a href="/home#modulos">Escolher módulos</a></p>';
+    var p = pack && packs[pack];
+    $('#ckList').innerHTML = p
+      ? '<div class="ci"><div><strong>Pacote ' + esc(p.name) + '</strong><small>' + p.mods.length + ' módulos incluídos · subscrição mensal</small></div><button type="button" class="rm" data-rm="1" aria-label="Remover o pacote ' + esc(p.name) + '">✕</button></div>'
+        + '<ul class="ck-mods">' + p.mods.map(function (m) { return '<li>' + esc(m) + '</li>'; }).join('') + '</ul>'
+      : '<p class="empty">O carrinho está vazio. <a href="/home#precos">Escolher um pacote</a></p>';
     $('#ckTotal').textContent = kz(total());
     $('#ckSideTotal').textContent = kz(total());
-    $('#ckSide').innerHTML = keys.map(function (k) { return '<div class="si"><span>' + esc(priced[k].name) + '</span><b>' + kz(priced[k].price) + '</b></div>'; }).join('');
-    $('#toStep2').disabled = !keys.length;
+    $('#ckSide').innerHTML = p ? '<div class="si"><span>Pacote ' + esc(p.name) + '<br><small>' + esc(p.mods.join(', ')) + '</small></span><b>' + kz(p.price) + '</b></div>' : '';
+    $('#toStep2').disabled = !p;
   }
   root.addEventListener('click', function (e) {
     var rm = e.target.closest && e.target.closest('[data-rm]');
-    if (rm) { keys = keys.filter(function (k) { return k !== rm.getAttribute('data-rm'); }); save(); render(); }
+    if (rm) { pack = null; save(); render(); }
   });
 
   function go(n) {
@@ -47,16 +48,16 @@
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
-  $('#toStep2').addEventListener('click', function () { if (keys.length) go(2); });
+  $('#toStep2').addEventListener('click', function () { if (pack) go(2); });
   $('#back1').addEventListener('click', function () { go(1); });
 
   var form = $('#ckForm'), err = $('#ckErr'), btn = $('#ckSubmit');
   function showErr(m) { err.textContent = m; err.hidden = false; err.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
   form.addEventListener('submit', function (e) {
     e.preventDefault(); err.hidden = true;
-    if (!keys.length) return showErr('O carrinho está vazio.');
+    if (!pack) return showErr('Escolha um pacote.');
     if (!form.checkValidity()) { form.reportValidity(); return; }
-    var f = new FormData(form), body = { modules: keys };
+    var f = new FormData(form), body = { pack: pack };
     f.forEach(function (v, k) { body[k] = v; });
     btn.disabled = true; btn.textContent = 'A criar a sua conta…';
     fetch('/api/public/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })

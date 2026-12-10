@@ -4,11 +4,11 @@
 @section('content')
 @php
   $icon = fn ($n) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' . \App\Support\SiteModules::ICONS[$n] . '"/></svg>';
-  $kz = fn ($p) => $p ? number_format($p, 0, ',', '.') . ' Kz/mês' : 'Sob consulta';
-  $buy = $m['price'] ? '/home/checkout?add=' . $m['key'] : '/contacto?modulo=' . $m['key'];
-  $label = $m['soon'] ? 'Em breve' : $kz($m['price']);
-  $act = $m['price'] ? 'Comprar agora' : ($m['soon'] ? 'Avisem-me quando abrir' : 'Pedir preço');
-  $cartBtn = fn ($cls = '') => $m['price'] ? '<button type="button" class="btn big ghost addcart-inline ' . $cls . '" data-key="' . $m['key'] . '" data-name="' . e($m['name']) . '" data-price="' . (float) $m['price'] . '"><span class="a-add">+ Adicionar ao carrinho</span><span class="a-in">✓ No carrinho</span></button>' : '';
+  // venda só por pacotes fechados: mostra em que pacotes o módulo vem, sem preço por módulo
+  $inPacks = collect(\App\Support\Packs::all())->filter(fn ($p) => in_array($m['key'], array_column($p['modules'], 'key'), true))->pluck('name')->all();
+  $label = $m['soon'] ? 'Em breve' : ($inPacks ? 'Incluído nos pacotes ' . implode(', ', array_slice($inPacks, 0, -1)) . (count($inPacks) > 1 ? ' e ' : '') . end($inPacks) : 'Sob consulta');
+  $buy = $m['soon'] ? '/contacto?modulo=' . $m['key'] : '/home#precos';
+  $act = $m['soon'] ? 'Avisem-me quando abrir' : 'Ver pacotes';
 @endphp
 
 <section class="hero small">
@@ -20,7 +20,7 @@
       <h1><span class="ico big g-{{ $m['cat'] }}">{!! $icon($m['icon']) !!}</span> {{ $m['name'] }}</h1>
       <p class="lead">{{ $m['tag'] }}</p>
       <div class="priceline"><strong>{{ $label }}</strong><span>Pagamento por IBAN · comprovativo por email</span></div>
-      <div class="hero-cta"><a class="btn big" href="{{ $buy }}">{{ $act }}</a>{!! $cartBtn() !!}</div>
+      <div class="hero-cta"><a class="btn big" href="{{ $buy }}">{{ $act }}</a></div>
     </div>
     <div class="hero-vis single reveal" style="--rd:.15s"><div class="float f1">
       @if (count($m['images']))<div class="mock shot"><img src="/home-img/{{ $m['images'][0]->id }}" alt="{{ $m['name'] }}"></div>
@@ -55,7 +55,7 @@
   <div class="wrap">
     <div class="sec-h reveal"><span class="eyebrow dark">Como comprar</span><h2>Três passos até começar a usar</h2></div>
     <div class="steps light">
-      <div class="step reveal"><b>1</b><h3>Compre ou junte ao carrinho</h3><p>Compre só este módulo ou combine com outros e pague de uma vez.</p></div>
+      <div class="step reveal"><b>1</b><h3>Escolha o pacote</h3><p>Start, Business ou Enterprise: cada pacote junta vários módulos por um preço mensal fixo.</p></div>
       <div class="step reveal" style="--rd:.1s"><b>2</b><h3>Dados da empresa</h3><p>Preencha os dados da empresa. O acesso chega por email.</p></div>
       <div class="step reveal" style="--rd:.2s"><b>3</b><h3>Pague por IBAN</h3><p>Faça a transferência e envie o comprovativo. Depois da confirmação, o acesso é libertado.</p></div>
     </div>
@@ -71,13 +71,12 @@
       <article class="mcard reveal" style="--rd:{{ ($loop->index % 3) * .08 }}s">
         <div class="mc-top"><span class="ico g-{{ $o['cat'] }}">{!! $icon($o['icon']) !!}</span><span class="tagc">{{ $o['catName'] }}</span></div>
         <h3><a class="stretch" href="/home/{{ $o['key'] }}">{{ $o['name'] }}</a></h3><p>{{ $o['tag'] }}</p>
-        <div class="mc-foot"><strong>{{ $o['soon'] ? 'Em breve' : $kz($o['price']) }}</strong><span class="more">Ver →</span></div>
-        @if ($o['price'])<button type="button" class="addcart" data-key="{{ $o['key'] }}" data-name="{{ $o['name'] }}" data-price="{{ (float) $o['price'] }}"><span class="a-add">+ Carrinho</span><span class="a-in">✓ No carrinho</span></button>@endif
+        <div class="mc-foot"><strong>{{ $o['soon'] ? 'Em breve' : '' }}</strong><span class="more">Ver →</span></div>
       </article>
       @endforeach
     </div>
   </div>
 </section>
 
-<div class="sticky-buy" id="sbuy"><div class="wrap"><span><strong>{{ $m['name'] }}</strong> · {{ $label }}</span><span class="sb-act">{!! $cartBtn('sm') !!}<a class="btn" href="{{ $buy }}">{{ $act }}</a></span></div></div>
+<div class="sticky-buy" id="sbuy"><div class="wrap"><span><strong>{{ $m['name'] }}</strong> · {{ $label }}</span><span class="sb-act"><a class="btn" href="{{ $buy }}">{{ $act }}</a></span></div></div>
 @endsection

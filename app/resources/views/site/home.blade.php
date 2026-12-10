@@ -4,9 +4,6 @@
   $n = count($mods);
   $ai = \App\Services\Ai::configured();
   $colors = ['comercial' => 'orange', 'financas' => 'green', 'gestao' => 'blue', 'estrategia' => 'purple', 'ia' => 'purple'];
-  $buyable = collect($mods)->filter(fn ($m) => $m['price'] && !$m['soon']);
-  $minPrice = $buyable->min('price');
-  $uniform = $buyable->pluck('price')->unique()->count() === 1;
   $shot = function ($m) use ($ai) {
       if ($m['soon']) return null;
       if (count($m['images'])) return '/home-img/' . $m['images'][0]->id;
@@ -20,20 +17,9 @@
     ['estrategia', '04', 'purple', 'Estratégia e inteligência', 'Ligue decisões, conhecimento, objectivos e indicadores para que a direcção acompanhe prioridades e resultados com contexto.', ['estrategia', 'ia']],
   ];
   $areas = collect($groups)->filter(fn ($g) => collect($mods)->contains(fn ($m) => in_array($m['cat'], $g[5])))->count();
-  // pacotes sugeridos: juntam ao carrinho módulos reais, ao preço de cada um
-  $presetDefs = [
-    ['Start', 'S', 'blue', 'Para estruturar as áreas essenciais e substituir controlos dispersos.', ['crm', 'fat', 'fin', 'proj', 'pes'], false],
-    ['Business', 'B', 'blue', 'Para empresas que querem ligar as principais áreas operacionais.', ['crm', 'fat', 'fin', 'cont', 'proj', 'pes', 'ops', 'decisoes', 'bi', 'analise'], true],
-    ['Enterprise', 'E', 'purple', 'Para uma cobertura completa, incluindo estratégia, inteligência e automação.', null, false],
-  ];
-  $plans = [];
-  foreach ($presetDefs as [$pn, $pl, $pc, $pd, $keys, $feat]) {
-    $sel = $keys === null ? $buyable->all() : array_values(array_filter(array_map(fn ($k) => $buyable[$k] ?? null, $keys)));
-    if (!count($sel)) continue;
-    $sig = collect($sel)->pluck('key')->sort()->implode(',');
-    if (in_array($sig, array_column($plans, 'sig'))) continue; // pacote igual a outro já mostrado
-    $plans[] = ['sig' => $sig, 'name' => $pn, 'letter' => $pl, 'color' => $pc, 'desc' => $pd, 'mods' => $sel, 'feat' => $feat, 'total' => collect($sel)->sum('price')];
-  }
+  // pacotes fechados (App\Support\Packs): preço fixo do pacote, módulos sem preço
+  $plans = array_map(fn ($p) => ['key' => $p['key'], 'name' => $p['name'], 'letter' => $p['letter'], 'color' => $p['color'], 'desc' => $p['desc'], 'feat' => $p['feat'],
+    'total' => $p['price'], 'mods' => array_map(fn ($m) => ['key' => $m['key'], 'name' => $m['label']], $p['modules'])], \App\Support\Packs::all());
   $heroApps = [['crm', 'CRM', 'orange', 'Comercial', 'Contactos, oportunidades e pipeline comercial num único fluxo.'], ['fin', 'FIN', 'green', 'Financeiro', 'Entradas, saídas, cobranças e visão de caixa.'], ['proj', 'PRJ', 'blue', 'Projectos', 'Prazos, responsáveis, progresso e riscos visíveis.'], ['bi', 'BI', 'purple', 'Relatórios', 'Indicadores preparados para leitura executiva e decisão.']];
   $first = collect($mods)->first(fn ($m) => !$m['soon']) ?? collect($mods)->first();
   $who = \App\Services\Store::issuer();
@@ -53,9 +39,9 @@
 <link rel="icon" href="/favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap">
-<link rel="stylesheet" href="/site/home.css?v=5">
+<link rel="stylesheet" href="/site/home.css?v=6">
 <script src="/site/pixel.js?v=1" async></script>
-<script src="/site/home.js?v=1" defer></script>
+<script src="/site/home.js?v=2" defer></script>
 </head>
 <body>
 <div class="topbar">
@@ -161,7 +147,7 @@
       <h2 class="display">Uma empresa.<br>Uma plataforma.</h2>
       <p class="lead">A força da MarkSuite não está apenas nos módulos. Está na forma como eles podem trabalhar dentro do mesmo ecossistema, com uma linguagem comum e uma visão transversal da empresa.</p>
       <div class="eco-list">
-        <div class="eco-item"><b>Modularidade</b><span>Escolha um módulo, um pacote ou a suite completa.</span></div>
+        <div class="eco-item"><b>Pacotes à medida</b><span>Escolha o pacote Start, Business ou Enterprise.</span></div>
         <div class="eco-item"><b>Continuidade</b><span>Expanda sem reconstruir a operação noutro sistema.</span></div>
         <div class="eco-item"><b>Integração</b><span>Menos informação dispersa entre departamentos.</span></div>
         <div class="eco-item"><b>Visão de gestão</b><span>Da execução diária aos indicadores da direcção.</span></div>
@@ -207,10 +193,10 @@
             <div>
               <h3>{{ $m['name'] }}</h3>
               <p>{{ $m['tag'] }}</p>
-              <div class="meta"><span class="pill">{{ $m['catName'] }}</span><span class="pill">{{ $m['soon'] ? 'Em breve' : ($m['price'] ? $kz($m['price']) . ' / mês' : 'Sob consulta') }}</span></div>
+              <div class="meta"><span class="pill">{{ $m['catName'] }}</span>@if ($m['soon'])<span class="pill">Em breve</span>@endif</div>
             </div>
             <div class="actions">
-              @if ($m['price'] && !$m['soon'])<button type="button" class="btn btn-primary addcart" data-key="{{ $m['key'] }}" data-name="{{ $m['name'] }}" data-price="{{ (float) $m['price'] }}"><span class="a-add">+ Carrinho</span><span class="a-in">✓ No carrinho</span></button>@endif
+              @if (!$m['soon'])<a class="btn btn-primary" href="#precos">Ver pacotes</a>@endif
               <a class="btn btn-secondary" href="/home/{{ $m['key'] }}">Ver detalhes</a>
             </div>
           </div>
@@ -289,7 +275,7 @@
       <div class="context-card">
         <div class="context-row"><span class="icon green">KZ</span><div><b>Operação em Kwanza</b><span>Valores comerciais apresentados em moeda local.</span></div></div>
         <div class="context-row"><span class="icon blue">IB</span><div><b>Pagamento por IBAN</b><span>Fluxo de adesão e confirmação alinhado ao processo actual.</span></div></div>
-        <div class="context-row"><span class="icon purple">{{ $n }}</span><div><b>Compra modular</b><span>Escolha um módulo, um pacote ou a suite completa.</span></div></div>
+        <div class="context-row"><span class="icon purple">{{ $n }}</span><div><b>Pacotes fechados</b><span>Start, Business ou Enterprise, com preço mensal fixo.</span></div></div>
       </div>
     </div>
     <div class="reveal">
@@ -306,12 +292,11 @@
     <div class="kicker reveal">Preços e pacotes</div>
     <h2 class="section-title reveal">Escolha a cobertura certa para o momento da empresa.</h2>
     <p class="lead reveal">
-      @if ($buyable->count() && $uniform)Pode adquirir módulos individualmente por {{ $kz($minPrice) }}/mês ou juntar ao carrinho um dos pacotes sugeridos abaixo.
-      @elseif ($buyable->count())Cada módulo tem o seu preço mensal, a partir de {{ $kz($minPrice) }}. Junte ao carrinho os módulos que quiser ou comece por um dos pacotes sugeridos.
+      @if (count($plans))Escolha o pacote que melhor serve a empresa. Subscrição mensal, paga por transferência bancária (IBAN).
       @else Os preços serão publicados em breve. Fale connosco para uma proposta.@endif
     </p>
 
-    @if (count($plans) > 1)
+    @if (count($plans))
     <div class="plan-grid">
       @foreach ($plans as $p)
       <article class="plan {{ $p['feat'] ? 'featured' : '' }} reveal">
@@ -321,16 +306,9 @@
         <p>{{ $p['desc'] }}</p>
         <div class="price">{{ $kz($p['total']) }}</div><div class="price-note">{{ count($p['mods']) }} {{ count($p['mods']) === 1 ? 'módulo' : 'módulos' }} / mês</div>
         <div class="plan-mods" style="margin-top:18px">@foreach ($p['mods'] as $pm)<span>{{ $pm['name'] }}</span>@endforeach</div>
-        <button type="button" class="btn {{ $p['feat'] ? 'btn-primary' : 'btn-secondary' }} addcart-plan" data-keys="{{ collect($p['mods'])->pluck('key')->implode(',') }}">Adicionar ao carrinho</button>
+        <button type="button" class="btn {{ $p['feat'] ? 'btn-primary' : 'btn-secondary' }} addcart-pack" data-pack="{{ $p['key'] }}" data-name="{{ $p['name'] }}" data-price="{{ $p['total'] }}" data-mods="{{ collect($p['mods'])->pluck('name')->implode('|') }}"><span class="a-add">Adicionar ao carrinho</span><span class="a-in">✓ No carrinho</span></button>
       </article>
       @endforeach
-    </div>
-    @endif
-
-    @if ($buyable->count())
-    <div class="single-module reveal">
-      <div><b>Prefere começar por apenas um módulo?</b><span>Todos os módulos podem ser adquiridos individualmente{{ $uniform ? ' pelo preço-base mensal' : '' }}.</span></div>
-      <div style="text-align:right"><strong style="font-size:24px">{{ $uniform ? '' : 'desde ' }}{{ $kz($minPrice) }}/mês</strong><br><a class="link" href="#explorar">Ver módulos →</a></div>
     </div>
     @endif
 

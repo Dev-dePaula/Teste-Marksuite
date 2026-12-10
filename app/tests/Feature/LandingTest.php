@@ -18,15 +18,16 @@ class LandingTest extends TestCase
         $this->post('/superadmin/login', ['email' => 'dono@marksuite.test', 'password' => 'SenhaForte2026x']);
     }
 
-    public function test_home_em_slash_home_lista_modulos_com_precos_e_carrinho(): void
+    public function test_home_em_slash_home_mostra_pacotes_sem_preco_por_modulo(): void
     {
         DB::table('module_prices')->insert(['module' => 'fat', 'price' => 25000]);
-        $r = $this->get('/home')->assertOk()->assertSee('Faturação')->assertSee('25.000 Kz/mês')->assertSee('Sob consulta');
-        $this->assertSame(15, substr_count($r->getContent(), 'class="mcard reveal"'));
-        $r->assertSee('/home/fat', false)->assertSee('data-key="fat"', false)->assertSee('id="cart"', false);
-        $this->assertSame(1, substr_count($r->getContent(), 'class="addcart"')); // só módulos com preço vão ao carrinho
+        $r = $this->get('/home')->assertOk()->assertSee('Faturação')->assertSee('Escolha a cobertura certa para o momento da empresa.')
+            ->assertSee('79.950 Kz')->assertSee('159.900 Kz')->assertSee('239.850 Kz')->assertDontSee('25.000')->assertDontSee('Kz/mês');
+        $this->assertSame(3, substr_count($r->getContent(), 'data-pack="'));
+        $this->assertSame(0, substr_count($r->getContent(), 'addcart"')); // nenhum módulo vai sozinho ao carrinho
+        $r->assertSee('/home/fat', false)->assertSee('id="cart"', false);
         $this->assertStringNotContainsString('<script>', $r->getContent()); // CSP: sem scripts inline
-        $this->get('/home/crm')->assertOk()->assertSee('Pedir preço');
+        $this->get('/home/crm')->assertOk()->assertSee('Ver pacotes');
     }
 
     public function test_home_nao_promete_validade_fiscal_nem_ia_por_configurar(): void
@@ -40,11 +41,11 @@ class LandingTest extends TestCase
         $this->get('/contacto?modulo=crm')->assertOk()->assertSee('Quero saber o preço do módulo Comercial (CRM).');
     }
 
-    public function test_pagina_do_modulo_tem_funcionalidades_compra_e_carrinho(): void
+    public function test_pagina_do_modulo_tem_funcionalidades_e_leva_aos_pacotes(): void
     {
         DB::table('module_prices')->insert(['module' => 'fat', 'price' => 25000]);
-        $this->get('/home/fat')->assertOk()->assertSee('10 tipos de documento')->assertSee('Comprar agora')->assertSee('/home/checkout?add=fat', false)->assertSee('Adicionar ao carrinho');
-        $this->get('/home/crm')->assertOk()->assertDontSee('/home/checkout?add=crm', false);
+        $this->get('/home/fat')->assertOk()->assertSee('10 tipos de documento')->assertSee('Incluído nos pacotes')->assertSee('Ver pacotes')
+            ->assertDontSee('25.000')->assertDontSee('/home/checkout?add=fat', false)->assertDontSee('class="addcart', false);
         $this->get('/home/inexistente')->assertNotFound();
         $this->get('/sitemap.xml')->assertOk()->assertSee('/home/cont', false);
     }
@@ -69,7 +70,7 @@ class LandingTest extends TestCase
         // preço + ocultar o módulo CRM (exclusão)
         $show = array_fill_keys(['prosp', 'proj', 'fin', 'fat', 'cont', 'pes', 'ops', 'decisoes', 'memoria', 'estr', 'bi', 'analise', 'ia', 'uni'], '1');
         $this->post('/superadmin/home/modulos', ['price' => ['fat' => '30000', 'crm' => ''], 'show' => $show])->assertSessionHasNoErrors();
-        $this->get('/home')->assertSee('30.000 Kz/mês');
+        $this->get('/home')->assertDontSee('30.000'); // preço por módulo já não aparece no site
         $this->get('/home/crm')->assertNotFound();
         $this->assertSame(14, substr_count($this->get('/home')->getContent(), 'class="mcard reveal"'));
         $this->post('/superadmin/home/modulos', ['show' => $show + ['crm' => '1']]);

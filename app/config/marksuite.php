@@ -14,6 +14,9 @@ return [
     'trial_days' => (int) env('TRIAL_DAYS', 7),
     // Depois de terminar o teste, bloqueia o acesso à API até a conta passar a um plano pago (ou o SuperAdmin prorrogar).
     'trial_enforce' => filter_var(env('TRIAL_ENFORCE', true), FILTER_VALIDATE_BOOLEAN),
+    // Módulos escondidos de todo o sistema (menu de todas as contas, site, pacotes e loja) até estarem prontos para venda.
+    // Os dados ficam intactos: para reactivar, tire a chave daqui (ex.: MODULES_HIDDEN=uni) ou deixe vazio, e corra config:clear.
+    'hidden_modules' => array_values(array_filter(array_map('trim', explode(',', (string) env('MODULES_HIDDEN', 'fat,uni'))))),
     'timezone' => env('MARKSUITE_TZ', 'Africa/Luanda'),
     // Hora (local) a partir da qual e até à qual os avisos de vencimento podem ser enviados.
     'notify_from_hour' => (int) env('TRIAL_NOTIFY_FROM', 8),

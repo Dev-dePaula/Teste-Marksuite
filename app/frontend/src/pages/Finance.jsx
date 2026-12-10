@@ -22,7 +22,7 @@ export default function Finance({ user, go }) {
   return (
     <>
       <PageHead title="Financeiro" sub="Caixa, recebimentos, margens e cobranças">
-        {w && <button className="btn ghost" onClick={() => go('fat')}>+ Nova factura (Faturação)</button>}
+        {w && (!user.tenant?.modules || user.tenant.modules.includes('fat')) && <button className="btn ghost" onClick={() => go('fat')}>+ Nova factura (Faturação)</button>}
         {can(user, 'movements') && <button className="btn" onClick={() => setForm('mov')}>+ Novo lançamento</button>}
       </PageHead>
       <Loader state={dash}>{(d) => {

@@ -14,9 +14,9 @@
 <link rel="icon" href="/favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="/site/site.css?v=19">
+<link rel="stylesheet" href="/site/site.css?v=20">
 @unless (request()->is('home/pagamento/*'))<script src="/site/pixel.js?v=1" async></script>@endunless
-<script src="/site/site.js?v=8" defer></script>
+<script src="/site/site.js?v=9" defer></script>
 @yield('scripts')
 </head>
 <body class="@yield('body_class')">
