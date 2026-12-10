@@ -103,6 +103,24 @@ class AgentTrialTest extends TestCase
         $this->signed(['companyName' => 'A'] + self::BODY)->assertStatus(400);
     }
 
+    public function test_teste_do_agente_libera_todos_os_modulos_durante_o_teste(): void
+    {
+        config(['marksuite.default_modules' => []]); // como em produção (DEFAULT_MODULES ausente)
+        $pw = $this->signed(self::BODY)->assertCreated()->json('password');
+        $t = Tenant::first();
+        $this->assertNotNull($t->trialActivatedAt);
+        $this->assertSame([], $t->modules); // nada comprado
+        $this->assertEqualsCanonicalizing(\App\Support\Modules::keys(), \App\Support\Modules::of($t));
+
+        $tok = $this->postJson('/api/auth/login', ['username' => 'paulo@neto.test', 'password' => $pw])->json('token');
+        $h = ['Authorization' => "Bearer $tok"];
+        $this->postJson('/api/auth/password', ['current' => $pw, 'password' => 'MinhaSenhaNova2026'], $h)->assertNoContent();
+        $me = $this->getJson('/api/auth/me', $h)->assertOk();
+        $this->assertEqualsCanonicalizing(array_merge(\App\Support\Modules::BASE, \App\Support\Modules::keys()), $me->json('tenant.modules'));
+        $this->getJson('/api/opportunities', $h)->assertOk(); // CRM
+        $this->getJson('/api/employees', $h)->assertOk();     // Pessoas
+    }
+
     public function test_teste_terminado_entra_so_com_os_modulos_base(): void
     {
         $pw = $this->signed(self::BODY)->assertCreated()->json('password');

@@ -50,6 +50,8 @@ class AgentController extends Controller
             'companyName' => trim($d['companyName']), 'name' => trim($d['name'] ?? '') ?: trim($d['companyName']), 'email' => $email, 'password' => $password,
             'trialDays' => config('marksuite.trial_days'), 'mustChangePassword' => true,
             'contactPhone' => $d['phone'], 'agentChat' => $d['chatPhone'], 'source' => 'agente',
+            // Como o teste da home depois do código: todos os módulos durante os dias de teste; no fim fica só o que for comprado
+            'modules' => [], 'trialActivatedAt' => now(),
         ]);
         Cache::increment($key);
         SuperAdminController::storeLead(['name' => $res['user']->name, 'email' => $email, 'company' => $d['companyName'], 'phone' => $d['phone']], $r->ip(), 'agente');

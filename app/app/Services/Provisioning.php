@@ -33,6 +33,7 @@ class Provisioning
                 'plan' => $d['plan'] ?? 'teste', 'pendingPayment' => !empty($d['pendingPayment']),
                 'trialEndsAt' => ($d['plan'] ?? 'teste') === 'teste' && ($d['trialStart'] ?? true) ? now()->addDays((int) ($d['trialDays'] ?? config('marksuite.trial_days', 7))) : null,
                 'trialCodeHash' => $d['trialCodeHash'] ?? null,
+                'trialActivatedAt' => $d['trialActivatedAt'] ?? null, // teste já activado: todos os módulos até ao fim (Modules::trialActive)
                 'modules' => \App\Support\Modules::clean($d['modules'] ?? (config('marksuite.default_modules') === 'all' ? \App\Support\Modules::keys() : config('marksuite.default_modules'))),
                 'contactPhone' => $d['contactPhone'] ?? null, 'agentChat' => $d['agentChat'] ?? null, 'source' => $d['source'] ?? null,
             ]);
