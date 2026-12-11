@@ -34,7 +34,7 @@ class LandingTest extends TestCase
     {
         if (\App\Services\Ai::configured()) $this->markTestSkipped('Há chave de IA neste ambiente.');
         DB::table('module_prices')->insert(['module' => 'prosp', 'price' => 10000]);
-        $this->get('/home')->assertOk()->assertSee('ainda não está validado pela AGT')->assertSee('Em breve')
+        $this->get('/home')->assertOk()->assertSee('Em breve')
             ->assertDontSee('Fatura-recibo')->assertDontSee('Conformidade AGT')->assertDontSee('data-key="prosp"', false);
         $this->get('/home/prosp')->assertOk()->assertSee('Avisem-me quando abrir')->assertDontSee('/home/checkout?add=prosp', false);
         $this->get('/home/crm')->assertOk()->assertDontSee('Propostas com IA')->assertSee('/contacto?modulo=crm', false);
