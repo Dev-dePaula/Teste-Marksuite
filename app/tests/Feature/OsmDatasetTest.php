@@ -61,6 +61,16 @@ class OsmDatasetTest extends TestCase
         unlink($f);
     }
 
+    public function test_importacao_aceita_o_mesmo_local_vindo_de_duas_cidades_vizinhas(): void
+    {
+        $row = ['osmKey' => 'node/9', 'groupKey' => 'saude', 'name' => 'Clinica X', 'website' => null, 'phone' => '+244 923 456 789', 'email' => null, 'city' => 'Luanda'];
+        $f = tempnam(sys_get_temp_dir(), 'osm');
+        file_put_contents($f, json_encode(['rows' => [$row + ['citySlug' => 'luanda'], $row + ['citySlug' => 'caxito']]]));
+        $this->artisan('prospect:osm-import', ['file' => $f])->assertExitCode(0);
+        $this->assertSame(1, DB::table('osm_places')->where('osmKey', 'node/9')->count());
+        unlink($f);
+    }
+
     public function test_sem_dados_locais_usa_a_fonte_em_direto(): void
     {
         config(['prospect.overpass' => ['https://overpass-api.de/api/interpreter']]);

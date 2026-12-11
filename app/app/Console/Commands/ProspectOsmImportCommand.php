@@ -22,6 +22,10 @@ class ProspectOsmImportCommand extends Command
             'name' => mb_substr((string) $r['name'], 0, 160), 'website' => $r['website'] ?? null, 'phone' => $r['phone'] ?? null, 'email' => $r['email'] ?? null,
             'city' => $r['city'] ?? null, 'importedAt' => $now,
         ], $data['rows']);
+        // o mesmo local pode aparecer em duas cidades vizinhas: fica uma só vez (chave única osmKey+groupKey)
+        $dedup = [];
+        foreach ($rows as $r) $dedup[$r['osmKey'] . '|' . $r['groupKey']] ??= $r;
+        $rows = array_values($dedup);
         $slugs = array_values(array_unique(array_column($rows, 'citySlug')));
         DB::transaction(function () use ($rows, $slugs) {
             DB::table('osm_places')->whereIn('citySlug', $slugs)->delete();
