@@ -149,11 +149,11 @@ class SiteModules
 
     /** Textos editáveis da landing (guardados em platform_settings com prefixo site_). */
     public const TEXTS = [
-        'hero_title' => ['Título do topo (início)', 'Pague só pelos módulos'],
-        'hero_grad' => ['Título do topo (parte colorida)', 'que a sua empresa usa.'],
-        'hero_sub' => ['Texto do topo', 'Para a direcção de empresas em Angola: acompanhe cobranças, caixa, projectos e equipa, em Kwanzas. Comece com um módulo e acrescente outros quando precisar. Sem contratos longos.'],
-        'closing_title' => ['Título do fecho', 'Pronto para começar?'],
-        'closing_sub' => ['Texto do fecho', 'Escolha o seu primeiro módulo. O acesso abre depois de confirmarmos a sua transferência.'],
+        'hero_title' => ['Título do topo (início)', 'Traga toda a operação para'],
+        'hero_grad' => ['Título do topo (parte colorida)', 'o mesmo sistema.'],
+        'hero_sub' => ['Texto do topo', 'A MarkSuite liga vendas, finanças, projectos, pessoas, operações e estratégia numa única plataforma. Comece pelos módulos de que precisa e amplie a cobertura à medida que a empresa cresce.'],
+        'closing_title' => ['Título do fecho', 'Faça a empresa trabalhar como um sistema.'],
+        'closing_sub' => ['Texto do fecho', 'Escolha os módulos de que precisa, ligue as áreas essenciais e construa uma operação mais organizada com a MarkSuite.'],
     ];
 
     public static function text(string $key): string

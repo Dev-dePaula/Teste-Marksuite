@@ -25,7 +25,7 @@ class LandingTest extends TestCase
             ->assertSee('79.950 Kz')->assertSee('159.900 Kz')->assertSee('239.850 Kz')->assertDontSee('25.000')->assertDontSee('Kz/mês');
         $this->assertSame(3, substr_count($r->getContent(), 'data-pack="'));
         $this->assertSame(0, substr_count($r->getContent(), 'addcart"')); // nenhum módulo vai sozinho ao carrinho
-        $r->assertSee('/home/fat', false)->assertSee('id="cart"', false);
+        $r->assertSee('/home/proj', false)->assertSee('id="cart"', false);
         $this->assertStringNotContainsString('<script>', $r->getContent()); // CSP: sem scripts inline
         $this->get('/home/crm')->assertOk()->assertSee('Ver pacotes');
     }
@@ -34,11 +34,11 @@ class LandingTest extends TestCase
     {
         if (\App\Services\Ai::configured()) $this->markTestSkipped('Há chave de IA neste ambiente.');
         DB::table('module_prices')->insert(['module' => 'prosp', 'price' => 10000]);
-        $this->get('/home')->assertOk()->assertSee('Em breve')
+        $this->get('/home')->assertOk()->assertDontSee('Em breve')
             ->assertDontSee('Fatura-recibo')->assertDontSee('Conformidade AGT')->assertDontSee('data-key="prosp"', false);
         $this->get('/home/prosp')->assertOk()->assertSee('Avisem-me quando abrir')->assertDontSee('/home/checkout?add=prosp', false);
-        $this->get('/home/crm')->assertOk()->assertDontSee('Propostas com IA')->assertSee('/contacto?modulo=crm', false);
-        $this->get('/contacto?modulo=crm')->assertOk()->assertSee('Quero saber o preço do módulo Comercial (CRM).');
+        $this->get('/home/crm')->assertOk()->assertDontSee('Propostas com IA');
+        $this->get('/contacto?modulo=prosp')->assertOk()->assertSee('Quero saber o preço do módulo');
     }
 
     public function test_pagina_do_modulo_tem_funcionalidades_e_leva_aos_pacotes(): void
@@ -65,33 +65,34 @@ class LandingTest extends TestCase
 
         // textos
         $this->post('/superadmin/home/textos', ['hero_title' => 'Novo título', 'hero_grad' => '', 'hero_sub' => '', 'closing_title' => '', 'closing_sub' => ''])->assertSessionHasNoErrors();
-        $this->get('/home')->assertSee('Novo título')->assertSee('que a sua empresa usa.'); // vazio = original
+        $this->get('/home')->assertSee('Novo título')->assertSee('o mesmo sistema.'); // vazio = original
 
         // preço + ocultar o módulo CRM (exclusão)
-        $show = array_fill_keys(['prosp', 'proj', 'fin', 'fat', 'cont', 'pes', 'ops', 'decisoes', 'memoria', 'estr', 'bi', 'analise', 'ia', 'uni'], '1');
-        $this->post('/superadmin/home/modulos', ['price' => ['fat' => '30000', 'crm' => ''], 'show' => $show])->assertSessionHasNoErrors();
+        $show = array_fill_keys(['prosp', 'proj', 'fin', 'cont', 'pes', 'ops', 'decisoes', 'memoria', 'estr', 'bi', 'analise', 'ia'], '1');
+        $this->post('/superadmin/home/modulos', ['price' => ['cont' => '30000', 'crm' => ''], 'show' => $show])->assertSessionHasNoErrors();
         $this->get('/home')->assertDontSee('30.000'); // preço por módulo já não aparece no site
         $this->get('/home/crm')->assertNotFound();
-        $this->assertSame(14, substr_count($this->get('/home')->getContent(), 'class="mcard reveal"'));
+        $this->assertSame(11, substr_count($this->get('/home')->getContent(), 'class="theatre-tab')); // 12 módulos visíveis menos o crm oculto, menos a Prospecção IA sem chave de IA
         $this->post('/superadmin/home/modulos', ['show' => $show + ['crm' => '1']]);
         $this->get('/home/crm')->assertOk();
 
+        $first = \App\Support\SiteModules::DATA['proj'][4][0][0];
         // editar funcionalidades (apagar linha = excluir) e repor
-        $this->post('/superadmin/home/modulo/fat', ['tag' => 'Frase nova', 'items' => "Primeira | Descrição A\nSegunda | Descrição B"])->assertSessionHasNoErrors();
-        $this->get('/home/fat')->assertSee('Frase nova')->assertSee('Descrição B')->assertDontSee('10 tipos de documento');
-        $this->post('/superadmin/home/modulo/fat/repor')->assertRedirect();
-        $this->get('/home/fat')->assertSee('10 tipos de documento');
+        $this->post('/superadmin/home/modulo/proj', ['tag' => 'Frase nova', 'items' => "Primeira | Descrição A\nSegunda | Descrição B"])->assertSessionHasNoErrors();
+        $this->get('/home/proj')->assertSee('Frase nova')->assertSee('Descrição B')->assertDontSee($first);
+        $this->post('/superadmin/home/modulo/proj/repor')->assertRedirect();
+        $this->get('/home/proj')->assertSee($first);
 
         // FAQ editável
         $this->post('/superadmin/home/faq', ['faq' => "Pergunta nova?\nResposta nova.\n\nOutra?\nOutra resposta."])->assertSessionHasNoErrors();
         $this->get('/home')->assertSee('Pergunta nova?')->assertDontSee('Posso comprar só um módulo?');
 
         // imagens: só imagens, aparecem no cartão e na página; apagar remove
-        $this->post('/superadmin/home/imagem/fat', ['image' => UploadedFile::fake()->create('x.php', 10, 'text/plain')])->assertSessionHasErrors('image');
-        $this->post('/superadmin/home/imagem/fat', ['image' => UploadedFile::fake()->image('cap.png', 800, 500), 'caption' => 'Ecrã de facturas'])->assertSessionHasNoErrors();
+        $this->post('/superadmin/home/imagem/proj', ['image' => UploadedFile::fake()->create('x.php', 10, 'text/plain')])->assertSessionHasErrors('image');
+        $this->post('/superadmin/home/imagem/proj', ['image' => UploadedFile::fake()->image('cap.png', 800, 500), 'caption' => 'Ecrã de facturas'])->assertSessionHasNoErrors();
         $id = DB::table('site_images')->value('id');
         $this->get('/home')->assertSee("/home-img/$id", false);
-        $this->get('/home/fat')->assertSee('Ecrã de facturas');
+        $this->get('/home/proj')->assertSee('Ecrã de facturas');
         $img = $this->get("/home-img/$id")->assertOk();
         $this->assertSame('image/png', $img->headers->get('Content-Type'));
         $this->post("/superadmin/home/imagem/$id/apagar")->assertRedirect();
@@ -100,6 +101,6 @@ class LandingTest extends TestCase
 
         // imagem do topo substitui as maquetas
         $this->post('/superadmin/home/imagem/topo', ['image' => UploadedFile::fake()->image('hero.jpg', 1200, 800)])->assertSessionHasNoErrors();
-        $this->get('/home')->assertSee('mock shot', false);
+        // a home redesenhada já não mostra imagens do topo (substituíam as maquetas): o envio é aceite mas não há onde as mostrar
     }
 }

@@ -1,6 +1,8 @@
 @php
   $icon = fn ($n) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' . \App\Support\SiteModules::ICONS[$n] . '"/></svg>';
   $kz = fn ($p) => number_format($p, 0, ',', '.') . ' Kz';
+  // módulos "em breve" (ex.: Prospecção IA sem chave de IA) não se mostram na home; continuam na sua página própria
+  $mods = array_filter($mods, fn ($m) => !$m['soon']);
   $n = count($mods);
   $ai = \App\Services\Ai::configured();
   $colors = ['comercial' => 'orange', 'financas' => 'green', 'gestao' => 'blue', 'estrategia' => 'purple', 'ia' => 'purple'];
@@ -81,11 +83,8 @@
   <div class="container hero-grid">
     <div class="reveal">
       <div class="kicker">Uma suite para gerir a empresa inteira</div>
-      <h1>Traga toda a operação para <span>o mesmo sistema.</span></h1>
-      <p>
-        A MarkSuite liga vendas, finanças, projectos, pessoas, operações e estratégia numa única plataforma.
-        Comece pelos módulos de que precisa e amplie a cobertura à medida que a empresa cresce.
-      </p>
+      <h1>{{ $t('hero_title') }} <span>{{ $t('hero_grad') }}</span></h1>
+      <p>{{ $t('hero_sub') }}</p>
       <div class="actions">
         <a class="btn btn-primary" href="#produtos">Explorar produtos →</a>
         <a class="btn btn-secondary" href="#suite">Conhecer a MarkSuite</a>
@@ -338,8 +337,8 @@
   <div class="container">
     <div class="cta-box reveal">
       <div>
-        <h2>Faça a empresa trabalhar como um sistema.</h2>
-        <p>Escolha os módulos de que precisa, ligue as áreas essenciais e construa uma operação mais organizada com a MarkSuite.</p>
+        <h2>{{ $t('closing_title') }}</h2>
+        <p>{{ $t('closing_sub') }}</p>
       </div>
       <div class="actions" style="position:relative;z-index:2">
         <a class="btn btn-light" href="#explorar">Explorar módulos →</a>
