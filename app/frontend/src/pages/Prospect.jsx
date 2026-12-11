@@ -12,12 +12,19 @@ async function openPdf(id) {
   window.open(URL.createObjectURL(await res.blob()), '_blank');
 }
 
+// Mensagem para o WhatsApp: enviada por uma pessoa, a partir do seu telemóvel (nunca automática).
+const waLink = (p, run) => {
+  const txt = `Bom dia! ${p.proposal ? p.proposal + '\n\n' : ''}Somos da ${run?.company?.name || 'nossa empresa'}. Preparámos uma proposta sem compromisso para o vosso sector (${run?.niche || ''}). Posso enviar-lha por aqui?\n\nSe não deseja receber mensagens nossas, responda PARAR.`;
+  return `https://wa.me/${p.whatsapp}?text=${encodeURIComponent(txt)}`;
+};
+
 function RunView({ runId, canEdit, cfg, onBack }) {
   const run = useApi(`/prospect/runs/${runId}`);
   const act = useAction();
   const toast = useToast();
   const [sel, setSel] = useState(null);
   const [send, setSend] = useState(null);
+  const [wa, setWa] = useState(null); // empresa para confirmar o envio por WhatsApp
   const [mail, setMail] = useState('');
   const running = run.data?.status === 'A_CORRER';
   useEffect(() => { if (!running) return undefined; const t = setInterval(run.reload, 5000); return () => clearInterval(t); }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -51,13 +58,14 @@ function RunView({ runId, canEdit, cfg, onBack }) {
                   {r.prospects.map((p) => (
                     <tr key={p.id}>
                       <td><strong>{p.name}</strong><br /><small style={{ color: 'var(--muted)' }}>{p.website ? <a href={p.website.startsWith('http') ? p.website : `https://${p.website}`} target="_blank" rel="noreferrer">{p.website}</a> : p.city || ''}</small></td>
-                      <td>{p.phone || '—'}</td>
+                      <td>{p.phone || '—'}{p.whatsapp && <small style={{ color: 'var(--muted)' }}> · WhatsApp</small>}</td>
                       <td>{p.email || <em style={{ color: 'var(--muted)' }}>sem e-mail</em>}</td>
                       <td><Tag kind={ST_K[p.status]}>{ST_L[p.status] || p.status}</Tag></td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <button className="btn sm soft" onClick={() => setSel(p)}>Proposta</button>{' '}
                         {canEdit && p.status === 'NOVO' && <button className="btn sm" onClick={() => (p.email ? setSel(p) : (setMail(''), setSel({ ...p, askMail: true })))}>Rever e aprovar</button>}
-                        {canEdit && p.status === 'APROVADA' && <button className="btn sm" onClick={() => (p.email ? setSend(p) : (setMail(''), setSel({ ...p, askMail: true })))}>Enviar</button>}
+                        {canEdit && p.status === 'APROVADA' && (p.email || !p.whatsapp) && <button className="btn sm" onClick={() => (p.email ? setSend(p) : (setMail(''), setSel({ ...p, askMail: true })))}>Enviar por e-mail</button>}{' '}
+                        {canEdit && p.status === 'APROVADA' && p.whatsapp && <button className="btn sm" onClick={() => { window.open(waLink(p, run.data), '_blank', 'noopener'); setWa(p); }}>WhatsApp</button>}
                         {canEdit && p.status === 'ENVIADA' && <button className="btn sm" onClick={() => act(() => api.post(`/prospect/${p.id}/reply`), 'Marcada como respondida — oportunidade passou para a equipa comercial.', run.reload)}>Respondeu</button>}
                       </td>
                     </tr>
@@ -90,6 +98,8 @@ function RunView({ runId, canEdit, cfg, onBack }) {
               </div>
             </div>
           )}
+          {wa && <Confirm message={`Enviou a mensagem no WhatsApp a ${wa.name} (${wa.phone})? Ao confirmar, a proposta fica marcada como enviada e entra no CRM.`} label="Sim, enviei"
+            onClose={() => setWa(null)} onOk={async () => { await act(() => api.post(`/prospect/${wa.id}/whatsapp-sent`), 'Marcada como enviada por WhatsApp. Oportunidade criada no CRM.', run.reload); setWa(null); }} />}
           {send && <Confirm message={`Enviar a proposta em PDF para ${send.email} (${send.name})?${cfg?.sentToday != null ? ` Envios hoje: ${cfg.sentToday}/${cfg.dailyCap}.` : ''}`} label="Enviar"
             onClose={() => setSend(null)} onOk={async () => { await act(() => api.post(`/prospect/${send.id}/send`), 'Proposta enviada. Oportunidade criada no CRM.', run.reload); setSend(null); }} />}
         </>

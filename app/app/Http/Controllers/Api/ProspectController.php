@@ -308,16 +308,36 @@ class ProspectController extends Controller
             $m->getHeaders()->addTextHeader('List-Unsubscribe', "<$optoutUrl>");
         });
 
-        // Entra no funil: a equipa comercial acompanha a partir daqui.
+        return self::markSent($p, 'EMAIL');
+    }
+
+    /** Entra no funil: a equipa comercial acompanha a partir daqui (email enviado pelo sistema ou WhatsApp enviado por uma pessoa). */
+    private static function markSent(Prospect $p, string $via): Prospect
+    {
+        $co = $p->run->company;
         $pains = json_decode($p->pains ?: '[]', true) ?: [];
         $opp = Opportunity::create([
             'client' => mb_substr($p->name, 0, 120), 'title' => mb_substr("Proposta {$p->run->niche} — {$p->name}", 0, 160), 'companyId' => $co->id, 'value' => 0,
             'stage' => 'PROPOSTA', 'probability' => 20, 'lastContact' => now()->toDateString(), 'firstContact' => now()->toDateString(),
-            'nextFollowup' => now()->addDays(3)->toDateString(), 'nextAction' => 'Aguardar resposta; follow-up em 3 dias', 'email' => $p->email,
+            'nextFollowup' => now()->addDays(3)->toDateString(), 'email' => $p->email,
+            'nextAction' => $via === 'WHATSAPP' ? 'Aguardar resposta no WhatsApp (' . $p->phone . '); follow-up em 3 dias' : 'Aguardar resposta; follow-up em 3 dias',
             'pain' => isset($pains[0]) ? mb_substr($pains[0], 0, 255) : null, 'trigger' => 'Prospecção por IA',
         ]);
-        $p->update(['status' => 'ENVIADA', 'sentAt' => now(), 'opportunityId' => $opp->id]);
+        $p->update(['status' => 'ENVIADA', 'sentAt' => now(), 'sentVia' => $via, 'opportunityId' => $opp->id]);
         return $p;
+    }
+
+    /** O envio por WhatsApp é feito por uma pessoa no seu telemóvel (link wa.me): aqui só se regista, depois da aprovação. */
+    public function whatsappSent(int $id)
+    {
+        $p = Prospect::with('run.company')->findOrFail($id);
+        $cfg = self::config();
+        if ($p->optOut) abort(400, 'Esta empresa pediu para não ser contactada.');
+        if ($p->sentAt) abort(400, 'A proposta já foi enviada.');
+        if (!$p->approved) abort(409, 'Aprove a proposta antes de a enviar: nada é enviado sem aprovação humana.');
+        if (!$p->whatsapp) abort(400, 'Esta empresa não tem um telemóvel de Angola para WhatsApp.');
+        if ($cfg['sentToday'] >= $cfg['dailyCap']) abort(429, "Limite diário de {$cfg['dailyCap']} envios atingido.");
+        return self::markSent($p, 'WHATSAPP');
     }
 
     private static function optoutUrl(Prospect $p): string

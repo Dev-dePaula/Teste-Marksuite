@@ -202,4 +202,57 @@ class ProspectTest extends TestCase
         $this->assertSame('FALHOU', $run['status'], 'sem outro servidor a responder, falha em vez de dizer que não há empresas');
         $this->assertStringContainsString('OpenStreetMap', $run['error']);
     }
+
+    public function test_numero_whatsapp_so_para_telemoveis_de_angola(): void
+    {
+        foreach (['+244 923 456 789' => '244923456789', '923456789' => '244923456789', '244 923-456-789' => '244923456789', '00244923456789' => null,
+            '+244 222 123 456' => null, '222123456' => null, '+55 17 99285-3162' => null, '12345' => null, '' => null, null => null] as $in => $out) {
+            $this->assertSame($out, \App\Models\Prospect::whatsappNumber($in === '' ? '' : $in), "entrada: $in");
+        }
+    }
+
+    public function test_envio_por_whatsapp_exige_aprovacao_registo_no_crm_e_respeita_regras(): void
+    {
+        config(['mail.default' => 'array', 'app.key' => 'base64:' . base64_encode(str_repeat('k', 32))]);
+        $a = $this->register('Alfa Lda', 'a@alfa.ao');
+        $b = $this->register('Beta SA', 'b@beta.ao');
+        $cid = $this->getJson('/api/companies', $a['h'])->json('0.id');
+        $this->fakeWeb();
+        $this->putJson("/api/prospect/companies/$cid/niche", ['niche' => 'construção', 'location' => 'Luanda, Angola'], $a['h'])->assertOk();
+        $this->postJson('/api/prospect/runs', ['companyId' => $cid], $a['h'])->assertStatus(202);
+        $run = $this->getJson('/api/prospect/runs/' . $this->getJson('/api/prospect/runs', $a['h'])->json('0.id'), $a['h'])->json();
+        $pid = $run['prospects'][0]['id'];
+        $this->assertSame('244923456789', $run['prospects'][0]['whatsapp']);
+
+        // sem aprovação nada é registado como enviado
+        $this->postJson("/api/prospect/$pid/whatsapp-sent", [], $a['h'])->assertStatus(409);
+        $this->postJson("/api/prospect/$pid/approve", [], $a['h'])->assertOk();
+        $this->postJson("/api/prospect/$pid/whatsapp-sent", [], $b['h'])->assertStatus(404);
+
+        $this->postJson("/api/prospect/$pid/whatsapp-sent", [], $a['h'])->assertOk()->assertJsonPath('status', 'ENVIADA')->assertJsonPath('sentVia', 'WHATSAPP');
+        $opp = collect($this->getJson('/api/opportunities', $a['h'])->json())->firstWhere('client', 'Construtora Kwanza');
+        $this->assertSame('PROPOSTA', $opp['stage']);
+        $this->assertStringContainsString('WhatsApp', $opp['nextAction']);
+        $this->postJson("/api/prospect/$pid/whatsapp-sent", [], $a['h'])->assertStatus(400); // já enviada
+
+    }
+
+    public function test_whatsapp_recusa_fixo_e_quem_pediu_para_nao_ser_contactado(): void
+    {
+        config(['mail.default' => 'array', 'app.key' => 'base64:' . base64_encode(str_repeat('k', 32))]);
+        $a = $this->register('Alfa Lda', 'a@alfa.ao');
+        $cid = $this->getJson('/api/companies', $a['h'])->json('0.id');
+        $this->fakeWeb();
+        $this->putJson("/api/prospect/companies/$cid/niche", ['niche' => 'construção', 'location' => 'Luanda, Angola'], $a['h'])->assertOk();
+        $this->postJson('/api/prospect/runs', ['companyId' => $cid], $a['h'])->assertStatus(202);
+        $pid = $this->getJson('/api/prospect/runs/' . $this->getJson('/api/prospect/runs', $a['h'])->json('0.id'), $a['h'])->json('prospects.0.id');
+
+        $this->putJson("/api/prospect/$pid", ['phone' => '222 123 456'], $a['h'])->assertOk()->assertJsonPath('whatsapp', null);
+        $this->postJson("/api/prospect/$pid/approve", [], $a['h'])->assertOk();
+        $this->postJson("/api/prospect/$pid/whatsapp-sent", [], $a['h'])->assertStatus(400);
+
+        $this->putJson("/api/prospect/$pid", ['phone' => '923 456 789'], $a['h'])->assertOk()->assertJsonPath('whatsapp', '244923456789');
+        $this->postJson("/api/prospect/$pid/optout", [], $a['h'])->assertOk();
+        $this->postJson("/api/prospect/$pid/whatsapp-sent", [], $a['h'])->assertStatus(400);
+    }
 }
