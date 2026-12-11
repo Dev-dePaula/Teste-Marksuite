@@ -29,7 +29,7 @@ function RunView({ runId, canEdit, cfg, onBack }) {
       </PageHead>
       <Loader state={run}>{(r) => (
         <>
-          {running && <div className="panel" style={{ padding: 16, marginBottom: 14 }}>A pesquisar na internet e a analisar empresas… pode demorar até 2 minutos. Esta página actualiza sozinha.</div>}
+          {running && <div className="panel" style={{ padding: 16, marginBottom: 14 }}>A procurar empresas e a ler os seus sites… pode demorar até 2 minutos. Esta página actualiza sozinha.</div>}
           {r.status === 'FALHOU' && <div className="errbox">{r.error}</div>}
           {r.status === 'CONCLUIDA' && r.error && <div className="errbox">{r.error}</div>}
           {(summary.common?.length || summary.commonPains?.length) && (
@@ -143,9 +143,9 @@ export default function Prospect({ user }) {
 
   return (
     <>
-      <PageHead title="Prospecção com IA" sub="Reconhece o nicho, pesquisa empresas na internet, identifica dores e envia propostas em PDF" />
+      <PageHead title="Prospecção com IA" sub="Aprende o nicho da empresa, encontra empresas reais e os seus contactos, escreve as dores e envia propostas em PDF (só depois de aprovadas)" />
       {c && (!c.gemini || !c.smtp) && <div className="errbox" style={{ marginBottom: 14 }}>
-        {!c.gemini && 'Falta GEMINI_API_KEY no servidor (pesquisa indisponível). '}{!c.smtp && 'Falta configurar SMTP (envio de propostas indisponível).'}</div>}
+        {!c.gemini && 'Sem GEMINI_API_KEY no servidor: as empresas são encontradas, mas sem dores e sugestões de proposta escritas pela IA. '}{!c.smtp && 'Falta configurar SMTP (envio de propostas indisponível).'}</div>}
       {w && (
         <form className="panel" onSubmit={start} style={{ padding: 16, marginBottom: 14, display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', alignItems: 'end' }}>
           <div className="field"><label>Empresa que opera</label>
@@ -169,6 +169,9 @@ export default function Prospect({ user }) {
       )}
       {c && (
         <div className="panel" style={{ padding: 12, marginBottom: 14, display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span>Pesquisas hoje: <strong>{c.runsToday}/{c.runsPerDay}</strong></span>
+          {isDG && <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>Limite diário de pesquisas
+            <input type="number" min={1} max={20} defaultValue={c.runsPerDay} key={c.runsPerDay} style={{ width: 64 }} onBlur={(e) => { const v = +e.target.value; if (v >= 1 && v <= 20 && v !== c.runsPerDay) act(() => api.put('/prospect/config', { runsPerDay: v }), 'Limite de pesquisas actualizado.', cfg.reload); }} /></label>}
           <span>Envios hoje: <strong>{c.sentToday}/{c.dailyCap}</strong></span>
           <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             <input type="checkbox" checked={c.autoSend} disabled={!isDG} onChange={(e) => act(() => api.put('/prospect/config', { autoSend: e.target.checked }), e.target.checked ? 'Envio automático ligado.' : 'Envio automático desligado.', cfg.reload)} />

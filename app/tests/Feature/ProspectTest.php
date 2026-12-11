@@ -33,10 +33,7 @@ class ProspectTest extends TestCase
         $b = $this->register('Beta SA', 'b@beta.ao');
         $companyId = $this->getJson('/api/companies', $a['h'])->json('0.id');
 
-        $json = json_encode(['summary' => ['common' => ['x'], 'commonPains' => ['y'], 'opportunity' => 'z'],
-            'companies' => [['name' => 'Construtora Kwanza', 'email' => 'geral@kwanza.ao', 'phone' => null, 'website' => 'kwanza.ao', 'city' => 'Luanda', 'sourceUrl' => 'https://kwanza.ao',
-                'pains' => ['Facturação manual'], 'solutions' => ['Facturação AGT -> menos erros'], 'intro' => 'Olá']]]);
-        Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['candidates' => [['content' => ['parts' => [['text' => "```json\n$json\n```"]]]]]])]);
+        $this->fakeWeb();
 
         // a pesquisa corre após a resposta; no teste corre no fim do pedido
         $this->putJson("/api/prospect/companies/$companyId/niche", ['niche' => 'construção', 'location' => 'Luanda, Angola'], $a['h'])->assertOk()->assertJsonPath('source', 'MANUAL');
@@ -50,6 +47,10 @@ class ProspectTest extends TestCase
         $this->assertSame('construção', $run['niche']);
         $this->assertCount(1, $run['prospects']);
         $pid = $run['prospects'][0]['id'];
+        // contactos vêm do site da empresa; as dores vêm da IA, que não mexe nos contactos
+        $this->assertSame('geral@kwanza.ao', $run['prospects'][0]['email']);
+        $this->assertSame('+244 923 456 789', $run['prospects'][0]['phone']);
+        $this->assertStringContainsString('Facturação manual', $run['prospects'][0]['pains']);
 
         // PDF
         $pdf = $this->get("/api/prospect/$pid/pdf", $a['h'])->assertOk();
@@ -122,5 +123,83 @@ class ProspectTest extends TestCase
         // outra conta não vê nem altera
         $this->getJson("/api/prospect/companies/$cid/niche", $b['h'])->assertStatus(404);
         $this->putJson("/api/prospect/companies/$cid/niche", ['niche' => 'x1', 'location' => 'y1'], $b['h'])->assertStatus(404);
+    }
+
+    private function fakeWeb(array $extra = []): void
+    {
+        putenv('GEMINI_API_KEY=teste'); $_ENV['GEMINI_API_KEY'] = 'teste';
+        \App\Services\Prospecting\SafeHttp::reset();
+        \App\Services\Prospecting\SafeHttp::$resolver = fn (string $h) => ['93.184.216.34'];
+        $pains = json_encode(['summary' => ['common' => ['x'], 'commonPains' => ['y'], 'opportunity' => 'z'],
+            'companies' => [['i' => 0, 'pains' => ['Facturação manual'], 'solutions' => ['CRM -> menos erros'], 'intro' => 'Olá'],
+                ['i' => 7, 'pains' => ['empresa que não existe'], 'solutions' => [], 'intro' => 'x']]]);
+        Http::fake($extra + [
+            'nominatim.openstreetmap.org/*' => Http::response([['boundingbox' => ['-9.2', '-8.6', '12.9', '13.6']]]),
+            'overpass-api.de/*' => Http::response(['elements' => [
+                ['type' => 'node', 'id' => 1, 'tags' => ['name' => 'Construtora Kwanza', 'website' => 'https://kwanza.ao', 'office' => 'construction_company']],
+                ['type' => 'node', 'id' => 2, 'tags' => ['name' => 'Sem Contacto Lda', 'office' => 'construction_company']],
+            ]]),
+            'kwanza.ao/robots.txt' => Http::response('User-agent: *\nDisallow: /privado', 200),
+            'kwanza.ao/*' => Http::response('<html><head><title>Kwanza Obras</title><meta name="description" content="Obras e reabilitação"></head><body><h1>Construção civil</h1>Email: <a href="mailto:geral@kwanza.ao">geral@kwanza.ao</a> Tel +244 923 456 789 <img src="logo@2x.png"></body></html>', 200, ['Content-Type' => 'text/html']),
+            'generativelanguage.googleapis.com/*' => Http::response(['candidates' => [['content' => ['parts' => [['text' => "```json\n$pains\n```"]]]]]]),
+            '*' => Http::response('pedido não simulado', 500), // nada sai para a rede real nos testes
+        ]);
+    }
+
+    public function test_limite_diario_de_pesquisas(): void
+    {
+        config(['mail.default' => 'array', 'app.key' => 'base64:' . base64_encode(str_repeat('k', 32))]);
+        $a = $this->register('Alfa Lda', 'a@alfa.ao');
+        $cid = $this->getJson('/api/companies', $a['h'])->json('0.id');
+        $this->fakeWeb();
+        $this->putJson("/api/prospect/companies/$cid/niche", ['niche' => 'construção', 'location' => 'Luanda, Angola'], $a['h'])->assertOk();
+        $this->getJson('/api/prospect/config', $a['h'])->assertOk()->assertJsonPath('runsPerDay', 2)->assertJsonPath('runsToday', 0);
+        $this->postJson('/api/prospect/runs', ['companyId' => $cid], $a['h'])->assertStatus(202);
+        $this->postJson('/api/prospect/runs', ['companyId' => $cid], $a['h'])->assertStatus(202);
+        $this->postJson('/api/prospect/runs', ['companyId' => $cid], $a['h'])->assertStatus(429);
+        // o Director-Geral pode aumentar o limite
+        $this->putJson('/api/prospect/config', ['runsPerDay' => 3], $a['h'])->assertOk()->assertJsonPath('runsPerDay', 3);
+        $this->postJson('/api/prospect/runs', ['companyId' => $cid], $a['h'])->assertStatus(202);
+    }
+
+    public function test_pesquisa_sem_ia_conclui_com_contactos_e_sem_textos(): void
+    {
+        config(['mail.default' => 'array', 'app.key' => 'base64:' . base64_encode(str_repeat('k', 32))]);
+        $a = $this->register('Alfa Lda', 'a@alfa.ao');
+        $cid = $this->getJson('/api/companies', $a['h'])->json('0.id');
+        $this->fakeWeb();
+        putenv('GEMINI_API_KEY'); unset($_ENV['GEMINI_API_KEY']);
+        $this->putJson("/api/prospect/companies/$cid/niche", ['niche' => 'construção', 'location' => 'Luanda, Angola'], $a['h'])->assertOk();
+        $this->postJson('/api/prospect/runs', ['companyId' => $cid], $a['h'])->assertStatus(202);
+        $run = $this->getJson('/api/prospect/runs/' . $this->getJson('/api/prospect/runs', $a['h'])->json('0.id'), $a['h'])->json();
+        $this->assertSame('CONCLUIDA', $run['status']);
+        $this->assertSame('geral@kwanza.ao', $run['prospects'][0]['email']);
+        $this->assertSame('[]', $run['prospects'][0]['pains']);
+    }
+
+    public function test_fonte_indisponivel_marca_a_pesquisa_como_falhada(): void
+    {
+        config(['mail.default' => 'array', 'app.key' => 'base64:' . base64_encode(str_repeat('k', 32))]);
+        $a = $this->register('Alfa Lda', 'a@alfa.ao');
+        $cid = $this->getJson('/api/companies', $a['h'])->json('0.id');
+        $this->fakeWeb(['overpass-api.de/*' => Http::response('busy', 502), 'z.overpass-api.de/*' => Http::response('busy', 502), 'overpass.private.coffee/*' => Http::response('busy', 504), 'overpass.kumi.systems/*' => Http::response('busy', 502)]);
+        $this->putJson("/api/prospect/companies/$cid/niche", ['niche' => 'construção', 'location' => 'Luanda, Angola'], $a['h'])->assertOk();
+        $this->postJson('/api/prospect/runs', ['companyId' => $cid], $a['h'])->assertStatus(202);
+        $run = $this->getJson('/api/prospect/runs/' . $this->getJson('/api/prospect/runs', $a['h'])->json('0.id'), $a['h'])->json();
+        $this->assertSame('FALHOU', $run['status']);
+        $this->assertStringContainsString('OpenStreetMap', $run['error']);
+    }
+
+    public function test_resposta_vazia_com_remark_tenta_o_servidor_seguinte(): void
+    {
+        config(['mail.default' => 'array', 'app.key' => 'base64:' . base64_encode(str_repeat('k', 32))]);
+        $a = $this->register('Alfa Lda', 'a@alfa.ao');
+        $cid = $this->getJson('/api/companies', $a['h'])->json('0.id');
+        $this->fakeWeb(['overpass-api.de/*' => Http::response(['elements' => [], 'remark' => 'runtime error: Query timed out'])]);
+        $this->putJson("/api/prospect/companies/$cid/niche", ['niche' => 'construção', 'location' => 'Luanda, Angola'], $a['h'])->assertOk();
+        $this->postJson('/api/prospect/runs', ['companyId' => $cid], $a['h'])->assertStatus(202);
+        $run = $this->getJson('/api/prospect/runs/' . $this->getJson('/api/prospect/runs', $a['h'])->json('0.id'), $a['h'])->json();
+        $this->assertSame('FALHOU', $run['status'], 'sem outro servidor a responder, falha em vez de dizer que não há empresas');
+        $this->assertStringContainsString('OpenStreetMap', $run['error']);
     }
 }

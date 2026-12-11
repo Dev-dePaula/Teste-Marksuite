@@ -49,7 +49,7 @@ class Ai
     }
 
     /** Pesquisa na internet via Gemini + Google Search. Devolve ['text'=>..] ou ['error'=>..]. Só com GEMINI_API_KEY. */
-    public static function grounded(string $system, string $text): array
+    public static function grounded(string $system, string $text, bool $search = true): array
     {
         if (!env('GEMINI_API_KEY')) return ['error' => 'A pesquisa na internet requer GEMINI_API_KEY no .env.'];
         $models = array_unique([env('GEMINI_MODEL', 'gemini-3.5-flash-lite'), 'gemini-3.1-flash-lite']);
@@ -61,8 +61,7 @@ class Ai
                         'systemInstruction' => ['parts' => [['text' => $system]]],
                         'contents' => [['role' => 'user', 'parts' => [['text' => $text]]]],
                         'generationConfig' => ['maxOutputTokens' => 8000, 'temperature' => 0.2],
-                        'tools' => [['google_search' => (object) []]],
-                    ]);
+                    ] + ($search ? ['tools' => [['google_search' => (object) []]]] : []));
             } catch (\Throwable $e) { continue; }
             if (in_array($res->status(), [404, 429, 500, 503])) { $last = 'O assistente está sobrecarregado. Tente novamente dentro de instantes.'; continue; }
             if (in_array($res->status(), [400, 403])) return ['error' => 'Chave da API Gemini inválida ou sem permissão.'];
