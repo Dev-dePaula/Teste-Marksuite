@@ -175,11 +175,20 @@ class ProspectController extends Controller
             self::execute($run->id, $max);
         } else {
             // Processo independente: a pesquisa pode demorar minutos e não deve prender o pedido; o ecrã consulta o estado.
-            $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(base_path('artisan')) . ' prospect:run ' . (int) $run->id . ' ' . (int) $tenant . ' ' . (int) $max;
+            $cmd = escapeshellarg(self::cliPhp()) . ' ' . escapeshellarg(base_path('artisan')) . ' prospect:run ' . (int) $run->id . ' ' . (int) $tenant . ' ' . (int) $max;
             if (PHP_OS_FAMILY === 'Windows') pclose(popen('start /B "" ' . $cmd . ' > NUL 2>&1', 'r'));
-            else exec($cmd . ' > /dev/null 2>&1 &');
+            else exec($cmd . ' >> ' . escapeshellarg(storage_path('logs/prospect-run.log')) . ' 2>&1 &');
         }
         return response()->json($run, 202);
+    }
+
+    /** No servidor web PHP_BINARY pode ser php-fpm/cgi, que não corre o artisan: usa o PHP de linha de comandos. */
+    private static function cliPhp(): string
+    {
+        $b = PHP_BINARY;
+        if ($b && !preg_match('~(fpm|cgi|lsphp)~i', basename($b))) return $b;
+        foreach (['/usr/bin/php', '/usr/local/bin/php', '/opt/alt/php83/usr/bin/php'] as $p) if (@is_executable($p)) return $p;
+        return 'php';
     }
 
     /**
@@ -409,14 +418,23 @@ class ProspectController extends Controller
     }
 
     // ---------- leitura ----------
+    /** Uma pesquisa que ficou "a correr" há mais de 10 minutos morreu (servidor reiniciado, processo morto): marca-a como falhada. */
+    private static function expireStale(): void
+    {
+        ProspectRun::where('status', 'A_CORRER')->where('createdAt', '<', now()->subMinutes(10))
+            ->update(['status' => 'FALHOU', 'error' => 'A pesquisa foi interrompida (demorou demasiado). Tente de novo.']);
+    }
+
     public function runs()
     {
+        self::expireStale();
         return ProspectRun::with('company:id,name')->withCount('prospects')->orderByDesc('id')->limit(30)->get()
             ->map(fn ($r) => array_merge($r->toArray(), ['_count' => ['prospects' => $r->prospects_count]]));
     }
 
     public function run(int $id)
     {
+        self::expireStale();
         return ProspectRun::with(['prospects' => fn ($q) => $q->orderBy('id'), 'company:id,name'])->findOrFail($id);
     }
 }

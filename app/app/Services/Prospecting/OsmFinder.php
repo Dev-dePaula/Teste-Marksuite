@@ -107,6 +107,8 @@ class OsmFinder
         if (!$city) return [];
         $local = self::fromDataset($niche, $city);
         if ($local) return $local;
+        // Já tenho dados desta cidade (ou do país) mas nenhum serve este nicho: responde já, sem esperar pelo Overpass em direto.
+        if (self::hasDataset($city)) return [];
 
         $filters = self::filters($niche);
         if (!$filters) return [];
@@ -124,11 +126,24 @@ class OsmFinder
     }
 
     /** Empresas já importadas para a cidade e o nicho (ou, sem grupo conhecido, pelo nome). */
+    /** "Angola" (sem cidade) = todas as cidades dos dados. */
+    private static function isCountry(string $city): bool { return self::slug($city) === 'angola'; }
+
+    private static function hasDataset(string $city): bool
+    {
+        try {
+            $q = DB::table('osm_places');
+            if (!self::isCountry($city)) $q->where('citySlug', self::slug($city));
+            return $q->exists();
+        } catch (\Throwable $e) { return false; }
+    }
+
     private static function fromDataset(string $niche, string $city): array
     {
         try {
             $slug = self::slug($city);
-            $q = DB::table('osm_places')->where('citySlug', $slug);
+            $q = DB::table('osm_places');
+            if (!self::isCountry($city)) $q->where('citySlug', $slug);
             $groups = self::groups($niche);
             if ($groups) {
                 $q->whereIn('groupKey', $groups);

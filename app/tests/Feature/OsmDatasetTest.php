@@ -80,4 +80,14 @@ class OsmDatasetTest extends TestCase
         ]);
         $this->assertSame(['Farmácia Central'], array_column(OsmFinder::find('farmácias', 'Luanda, Angola'), 'name'));
     }
+
+    public function test_local_so_com_o_pais_pesquisa_todas_as_cidades_e_sem_resultado_nao_vai_a_rede(): void
+    {
+        Http::fake(['*' => Http::response('rede não devia ser usada', 500)]);
+        $this->place('node/1', 'luanda', 'saude', 'Clínica Vida', ['phone' => '+244 923 456 789']);
+        $this->place('node/4', 'benguela', 'saude', 'Clínica do Sul', ['phone' => '+244 923 111 111']);
+        $this->assertCount(2, OsmFinder::find('clínicas', 'Angola'));
+        $this->assertSame([], OsmFinder::find('advogados', 'Luanda, Angola'), 'há dados da cidade mas nenhum do nicho: responde logo');
+        Http::assertNothingSent();
+    }
 }
