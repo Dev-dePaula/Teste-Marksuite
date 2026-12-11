@@ -114,6 +114,7 @@ class ProspectController extends Controller
         $dados = json_encode(array_filter(['nome' => $c->name, 'website' => $c->website, 'morada' => $c->address]), JSON_UNESCAPED_UNICODE);
         $res = Ai::grounded(self::SYSTEM, "<dados>\n$dados\n</dados>\n\nIdentifica a que sector/nicho esta empresa pertence (usa o nome e o site, se existir) e em que cidade/país opera. "
             . 'Se não tiveres certeza, devolve "niche": null. Responde: {"niche":"nicho concreto em poucas palavras","location":"Cidade, País","evidence":"1 frase"}');
+        for ($i = 0; $i < 2 && isset($res['error']) && !app()->runningUnitTests(); $i++) { sleep(3); $res = Ai::grounded(self::SYSTEM, "<dados>\n$dados\n</dados>\n\nIdentifica a que sector/nicho esta empresa pertence e em que cidade/país opera. Se não tiveres certeza, devolve \"niche\": null. Responde: {\"niche\":\"nicho concreto em poucas palavras\",\"location\":\"Cidade, País\",\"evidence\":\"1 frase\"}"); }
         if (isset($res['error'])) abort(502, $res['error']);
         $j = self::json($res['text']);
         $niche = self::clean($j['niche'] ?? null, 160);

@@ -117,6 +117,7 @@ export default function Prospect({ user }) {
   const [open, setOpen] = useState(null);
   const [f, setF] = useState({ companyId: '', max: 8 });
   const [nv, setNv] = useState(null); // nicho guardado da empresa escolhida
+  const [retry, setRetry] = useState(0);
   const [edit, setEdit] = useState(null); // { niche, location } enquanto o Director-Geral altera
   const [busy, setBusy] = useState(false);
   const w = can(user, 'opportunities');
@@ -137,7 +138,7 @@ export default function Prospect({ user }) {
       } catch (e) { if (!off) { setNv({ niche: null, error: e.message }); } }
     })();
     return () => { off = true; };
-  }, [f.companyId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [f.companyId, retry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (open) return <RunView runId={open} canEdit={w} cfg={c} onBack={() => { setOpen(null); runs.reload(); cfg.reload(); }} />;
 
@@ -156,12 +157,14 @@ export default function Prospect({ user }) {
       <PageHead title="Prospecção com IA" sub="Aprende o nicho da empresa, encontra empresas reais e os seus contactos, escreve as dores e envia propostas em PDF (só depois de aprovadas)" />
       {c && (!c.gemini || !c.smtp) && <div className="errbox" style={{ marginBottom: 14 }}>
         {!c.gemini && 'Sem GEMINI_API_KEY no servidor: as empresas são encontradas, mas sem dores e sugestões de proposta escritas pela IA. '}{!c.smtp && 'Falta configurar SMTP (envio de propostas indisponível).'}</div>}
+      {w && nv?.error && !nv.niche && <div className="errbox" style={{ marginBottom: 14 }}>Não foi possível aprender o nicho desta empresa: {nv.error}{' '}
+        <button type="button" className="btn soft" onClick={() => setRetry((x) => x + 1)}>Tentar de novo</button>{isDG ? ' Ou clique em "Alterar nicho" para o definir à mão.' : ' Peça ao Director-Geral para o definir.'}</div>}
       {w && (
         <form className="panel" onSubmit={start} style={{ padding: 16, marginBottom: 14, display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', alignItems: 'end' }}>
           <div className="field"><label>Empresa que opera</label>
             <select value={f.companyId} onChange={(e) => setF({ ...f, companyId: e.target.value })} required>{(comps.data || []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
           <div className="field"><label>Nicho a prospectar {nv?.source && <small style={{ color: 'var(--muted)' }}>({nv.source === 'AUTO' ? 'aprendido pela IA' : 'definido manualmente'})</small>}</label>
-            <input value={nv?.niche ? `${nv.niche} · ${nv.location}` : (busy ? 'A aprender o nicho da empresa…' : nv?.error || 'Sem nicho definido')} readOnly /></div>
+            <input value={nv?.niche ? `${nv.niche} · ${nv.location}` : (busy ? 'A aprender o nicho da empresa…' : 'Sem nicho definido')} readOnly /></div>
           <div className="field"><label>Nº de empresas</label><input type="number" min={3} max={15} value={f.max} onChange={(e) => setF({ ...f, max: e.target.value })} /></div>
           <div style={{ display: 'flex', gap: 6 }}>
             {isDG && f.companyId && <button type="button" className="btn soft" disabled={busy} onClick={() => setEdit({ niche: nv?.niche || '', location: nv?.location || '' })}>Alterar nicho</button>}
