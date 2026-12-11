@@ -39,12 +39,15 @@ class ProspectTest extends TestCase
         Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['candidates' => [['content' => ['parts' => [['text' => "```json\n$json\n```"]]]]]])]);
 
         // a pesquisa corre após a resposta; no teste corre no fim do pedido
-        $this->postJson('/api/prospect/runs', ['companyId' => $companyId, 'niche' => 'construção', 'location' => 'Luanda, Angola', 'max' => 5], $a['h'])->assertStatus(202);
+        $this->putJson("/api/prospect/companies/$companyId/niche", ['niche' => 'construção', 'location' => 'Luanda, Angola'], $a['h'])->assertOk()->assertJsonPath('source', 'MANUAL');
+        // o nicho do pedido é ignorado: manda o que está gravado na empresa
+        $this->postJson('/api/prospect/runs', ['companyId' => $companyId, 'niche' => 'outro', 'location' => 'Huambo', 'max' => 5], $a['h'])->assertStatus(202);
 
         $runs = $this->getJson('/api/prospect/runs', $a['h'])->assertOk()->json();
         $this->assertCount(1, $runs);
         $run = $this->getJson('/api/prospect/runs/' . $runs[0]['id'], $a['h'])->assertOk()->json();
         $this->assertSame('CONCLUIDA', $run['status']);
+        $this->assertSame('construção', $run['niche']);
         $this->assertCount(1, $run['prospects']);
         $pid = $run['prospects'][0]['id'];
 
@@ -86,5 +89,38 @@ class ProspectTest extends TestCase
         $this->assertCount(0, $this->getJson('/api/prospect/runs', $b['h'])->json());
         $this->getJson('/api/prospect/runs/' . $runs[0]['id'], $b['h'])->assertStatus(404);
         $this->get("/api/prospect/$pid/pdf", $b['h'])->assertStatus(404);
+    }
+
+    public function test_nicho_aprendido_uma_vez_manual_nao_e_sobreposto_e_fica_registado(): void
+    {
+        putenv('GEMINI_API_KEY=teste'); $_ENV['GEMINI_API_KEY'] = 'teste';
+        config(['mail.default' => 'array']);
+        $a = $this->register('Alfa Lda', 'a@alfa.ao');
+        $b = $this->register('Beta SA', 'b@beta.ao');
+        $cid = $this->getJson('/api/companies', $a['h'])->json('0.id');
+
+        $this->getJson("/api/prospect/companies/$cid/niche", $a['h'])->assertOk()->assertJsonPath('niche', null);
+
+        $reco = json_encode(['niche' => 'software de gestão', 'location' => 'Luanda, Angola', 'evidence' => 'x']);
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['candidates' => [['content' => ['parts' => [['text' => $reco]]]]]])]);
+        $this->postJson("/api/prospect/companies/$cid/niche/learn", [], $a['h'])->assertOk()->assertJsonPath('niche', 'software de gestão')->assertJsonPath('source', 'AUTO');
+        // já tem nicho: não volta a chamar a IA
+        $this->postJson("/api/prospect/companies/$cid/niche/learn", [], $a['h'])->assertOk();
+        Http::assertSentCount(1);
+
+        // muda por pedido de uma pessoa -> MANUAL; a IA já não mexe
+        $this->putJson("/api/prospect/companies/$cid/niche", ['niche' => 'hotelaria', 'location' => 'Benguela, Angola'], $a['h'])->assertOk()->assertJsonPath('source', 'MANUAL');
+        $this->postJson("/api/prospect/companies/$cid/niche/learn", [], $a['h'])->assertOk()->assertJsonPath('niche', 'hotelaria');
+        Http::assertSentCount(1);
+
+        // histórico: 2 registos (AUTO e MANUAL, com o valor anterior)
+        $log = \App\Models\ProspectNicheLog::withoutGlobalScopes()->where('companyId', $cid)->orderBy('id')->get();
+        $this->assertCount(2, $log);
+        $this->assertSame('software de gestão', $log[1]->oldNiche);
+        $this->assertSame('MANUAL', $log[1]->source);
+
+        // outra conta não vê nem altera
+        $this->getJson("/api/prospect/companies/$cid/niche", $b['h'])->assertStatus(404);
+        $this->putJson("/api/prospect/companies/$cid/niche", ['niche' => 'x1', 'location' => 'y1'], $b['h'])->assertStatus(404);
     }
 }

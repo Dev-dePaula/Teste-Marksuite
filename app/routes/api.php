@@ -71,7 +71,9 @@ Route::middleware(['auth:sanctum', 'throttle:api', 'tenant', 'modules', \App\Htt
     // prospecção por IA
     Route::get('/prospect/config', [ProspectController::class, 'showConfig']);
     Route::put('/prospect/config', [ProspectController::class, 'saveConfig']);
-    Route::post('/prospect/profile', [ProspectController::class, 'profile'])->middleware(['canwrite:opportunities', 'throttle:ai']);
+    Route::get('/prospect/companies/{companyId}/niche', [ProspectController::class, 'niche']);
+    Route::post('/prospect/companies/{companyId}/niche/learn', [ProspectController::class, 'learnNiche'])->middleware(['canwrite:opportunities', 'throttle:ai']);
+    Route::put('/prospect/companies/{companyId}/niche', [ProspectController::class, 'updateNiche'])->middleware('canwrite:opportunities');
     Route::post('/prospect/runs', [ProspectController::class, 'startRun'])->middleware(['canwrite:opportunities', 'throttle:ai']);
     Route::get('/prospect/runs', [ProspectController::class, 'runs']);
     Route::get('/prospect/runs/{id}', [ProspectController::class, 'run']);

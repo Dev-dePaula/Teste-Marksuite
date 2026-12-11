@@ -105,7 +105,9 @@ export default function Prospect({ user }) {
   const act = useAction();
   const toast = useToast();
   const [open, setOpen] = useState(null);
-  const [f, setF] = useState({ companyId: '', niche: '', location: 'Luanda, Angola', max: 8 });
+  const [f, setF] = useState({ companyId: '', max: 8 });
+  const [nv, setNv] = useState(null); // nicho guardado da empresa escolhida
+  const [edit, setEdit] = useState(null); // { niche, location } enquanto o Director-Geral altera
   const [busy, setBusy] = useState(false);
   const w = can(user, 'opportunities');
   const isDG = user.role === 'DIRECTOR_GERAL';
@@ -113,16 +115,30 @@ export default function Prospect({ user }) {
 
   useEffect(() => { if (!f.companyId && comps.data?.length) setF((x) => ({ ...x, companyId: comps.data[0].id })); }, [comps.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (!f.companyId) return;
+    let off = false;
+    setNv(null); setEdit(null);
+    (async () => {
+      try {
+        let n = await api.get(`/prospect/companies/${f.companyId}/niche`);
+        if (!n.niche && w) { setBusy(true); try { n = await api.post(`/prospect/companies/${f.companyId}/niche/learn`); toast(`Nicho aprendido: ${n.niche}`); } finally { setBusy(false); } }
+        if (!off) setNv(n);
+      } catch (e) { if (!off) { setNv({ niche: null, error: e.message }); } }
+    })();
+    return () => { off = true; };
+  }, [f.companyId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (open) return <RunView runId={open} canEdit={w} cfg={c} onBack={() => { setOpen(null); runs.reload(); cfg.reload(); }} />;
 
-  const recognise = async () => {
-    setBusy(true);
-    try { const r = await api.post('/prospect/profile', { companyId: +f.companyId }); setF((x) => ({ ...x, niche: r.niche, location: r.location })); toast(`Nicho identificado: ${r.niche}`); } catch (e) { toast(e.message, true); } finally { setBusy(false); }
+  const saveNiche = async (e) => {
+    e.preventDefault();
+    try { const n = await api.put(`/prospect/companies/${f.companyId}/niche`, edit); setNv(n); setEdit(null); toast('Nicho de prospecção actualizado.'); } catch (er) { toast(er.message, true); }
   };
   const start = async (e) => {
     e.preventDefault();
     setBusy(true);
-    try { const r = await api.post('/prospect/runs', { companyId: +f.companyId, niche: f.niche, location: f.location, max: +f.max }); setOpen(r.id); } catch (er) { toast(er.message, true); } finally { setBusy(false); }
+    try { const r = await api.post('/prospect/runs', { companyId: +f.companyId, max: +f.max }); setOpen(r.id); } catch (er) { toast(er.message, true); } finally { setBusy(false); }
   };
 
   return (
@@ -134,13 +150,21 @@ export default function Prospect({ user }) {
         <form className="panel" onSubmit={start} style={{ padding: 16, marginBottom: 14, display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', alignItems: 'end' }}>
           <div className="field"><label>Empresa que opera</label>
             <select value={f.companyId} onChange={(e) => setF({ ...f, companyId: e.target.value })} required>{(comps.data || []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
-          <div className="field"><label>Nicho a prospectar</label><input value={f.niche} onChange={(e) => setF({ ...f, niche: e.target.value })} placeholder="ex.: construção civil" required /></div>
-          <div className="field"><label>Cidade / País</label><input value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} required /></div>
+          <div className="field"><label>Nicho a prospectar {nv?.source && <small style={{ color: 'var(--muted)' }}>({nv.source === 'AUTO' ? 'aprendido pela IA' : 'definido manualmente'})</small>}</label>
+            <input value={nv?.niche ? `${nv.niche} · ${nv.location}` : (busy ? 'A aprender o nicho da empresa…' : nv?.error || 'Sem nicho definido')} readOnly /></div>
           <div className="field"><label>Nº de empresas</label><input type="number" min={3} max={15} value={f.max} onChange={(e) => setF({ ...f, max: e.target.value })} /></div>
           <div style={{ display: 'flex', gap: 6 }}>
-            <button type="button" className="btn soft" disabled={busy || !f.companyId} onClick={recognise}>Reconhecer nicho</button>
-            <button className="btn" disabled={busy || !f.niche}>{busy ? 'A iniciar…' : 'Pesquisar'}</button>
+            {isDG && f.companyId && <button type="button" className="btn soft" disabled={busy} onClick={() => setEdit({ niche: nv?.niche || '', location: nv?.location || '' })}>Alterar nicho</button>}
+            <button className="btn" disabled={busy || !nv?.niche}>{busy ? 'A iniciar…' : 'Pesquisar'}</button>
           </div>
+        </form>
+      )}
+      {edit && isDG && (
+        <form className="panel" onSubmit={saveNiche} style={{ padding: 16, marginBottom: 14, display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', alignItems: 'end' }}>
+          <div className="field"><label>Novo nicho de prospecção</label><input value={edit.niche} onChange={(e) => setEdit({ ...edit, niche: e.target.value })} placeholder="ex.: construção civil" required minLength={2} /></div>
+          <div className="field"><label>Cidade / País</label><input value={edit.location} onChange={(e) => setEdit({ ...edit, location: e.target.value })} required minLength={2} /></div>
+          <div style={{ display: 'flex', gap: 6 }}><button className="btn">Guardar</button><button type="button" className="btn soft" onClick={() => setEdit(null)}>Cancelar</button></div>
+          <small style={{ gridColumn: '1/-1', color: 'var(--muted)' }}>Depois de guardado, a IA deixa de alterar o nicho desta empresa. A alteração fica registada.</small>
         </form>
       )}
       {c && (

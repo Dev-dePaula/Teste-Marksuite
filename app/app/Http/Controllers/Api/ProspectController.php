@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\{Company, Opportunity, Prospect, ProspectRun, Setting};
+use App\Models\{Company, Opportunity, Prospect, ProspectNicheLog, ProspectRun, Setting};
 use App\Services\Ai;
 use App\Support\{Modules, Tenancy};
 use Dompdf\Dompdf;
@@ -98,25 +98,66 @@ class ProspectController extends Controller
         return is_array($v) ? array_slice(array_values(array_filter(array_map(fn ($x) => trim((string) $x), $v))), 0, 8) : [];
     }
 
-    public function profile(Request $r)
+    /** Reconhece o nicho a partir do cadastro (nome, site, morada) e da pesquisa na web. Aborta se não houver certeza. */
+    private static function recognise(Company $c): array
     {
-        $d = $r->validate(['companyId' => 'required|integer|min:1']);
-        $c = Company::findOrFail($d['companyId']);
-        $dados = json_encode(['nome' => $c->name], JSON_UNESCAPED_UNICODE);
-        $res = Ai::grounded(self::SYSTEM, "<dados>\n$dados\n</dados>\n\nIdentifica a que sector/nicho esta empresa pertence (pesquisa o nome) e em que cidade/país opera. "
-            . 'Responde: {"niche":"nicho concreto em poucas palavras","location":"Cidade, País","evidence":"1 frase"}');
+        if (!env('GEMINI_API_KEY')) abort(400, 'O reconhecimento do nicho requer GEMINI_API_KEY no .env.');
+        $dados = json_encode(array_filter(['nome' => $c->name, 'website' => $c->website, 'morada' => $c->address]), JSON_UNESCAPED_UNICODE);
+        $res = Ai::grounded(self::SYSTEM, "<dados>\n$dados\n</dados>\n\nIdentifica a que sector/nicho esta empresa pertence (usa o nome e o site, se existir) e em que cidade/país opera. "
+            . 'Se não tiveres certeza, devolve "niche": null. Responde: {"niche":"nicho concreto em poucas palavras","location":"Cidade, País","evidence":"1 frase"}');
         if (isset($res['error'])) abort(502, $res['error']);
         $j = self::json($res['text']);
-        if (empty($j['niche'])) abort(422, 'Não consegui identificar o nicho. Indique-o manualmente.');
-        return ['niche' => mb_substr((string) $j['niche'], 0, 160), 'location' => mb_substr((string) ($j['location'] ?? 'Luanda, Angola'), 0, 160), 'evidence' => mb_substr((string) ($j['evidence'] ?? ''), 0, 300)];
+        $niche = self::clean($j['niche'] ?? null, 160);
+        if (!$niche) abort(422, 'Não consegui identificar o nicho desta empresa. Defina-o manualmente nas configurações da Prospecção.');
+        return ['niche' => $niche, 'location' => self::clean($j['location'] ?? null, 160) ?: 'Angola', 'evidence' => (string) self::clean($j['evidence'] ?? null, 300)];
+    }
+
+    private static function saveNiche(Company $c, string $niche, string $location, string $source, ?int $userId): void
+    {
+        ProspectNicheLog::create(['companyId' => $c->id, 'oldNiche' => $c->prospectNiche, 'oldLocation' => $c->prospectLocation,
+            'newNiche' => $niche, 'newLocation' => $location, 'source' => $source, 'userId' => $userId]);
+        $c->update(['prospectNiche' => $niche, 'prospectLocation' => $location, 'prospectNicheSource' => $source, 'prospectNicheAt' => now()]);
+    }
+
+    private static function nicheOf(Company $c): array
+    {
+        return ['companyId' => $c->id, 'niche' => $c->prospectNiche, 'location' => $c->prospectLocation, 'source' => $c->prospectNicheSource, 'at' => $c->prospectNicheAt];
+    }
+
+    /** Nicho guardado da empresa (sem custo de IA). */
+    public function niche(int $companyId) { return self::nicheOf(Company::findOrFail($companyId)); }
+
+    /** Aprende o nicho da empresa uma única vez; nunca sobrepõe um nicho definido por uma pessoa. */
+    public function learnNiche(Request $r, int $companyId)
+    {
+        $c = Company::findOrFail($companyId);
+        if ($c->prospectNiche) return self::nicheOf($c);
+        $x = self::recognise($c);
+        self::saveNiche($c, $x['niche'], $x['location'], 'AUTO', $r->user()->id);
+        return array_merge(self::nicheOf($c->refresh()), ['evidence' => $x['evidence']]);
+    }
+
+    /** Só o Director-Geral muda o nicho de prospecção; passa a MANUAL e a IA deixa de o alterar. */
+    public function updateNiche(Request $r, int $companyId)
+    {
+        if ($r->user()->role !== 'DIRECTOR_GERAL') abort(403, 'Só o Director-Geral altera o nicho de prospecção.');
+        $d = $r->validate(['niche' => 'required|string|min:2|max:160', 'location' => 'required|string|min:2|max:160']);
+        $c = Company::findOrFail($companyId);
+        self::saveNiche($c, trim($d['niche']), trim($d['location']), 'MANUAL', $r->user()->id);
+        return self::nicheOf($c->refresh());
     }
 
     public function startRun(Request $r)
     {
-        $d = $r->validate(['companyId' => 'required|integer|min:1', 'niche' => 'required|string|min:2|max:160', 'location' => 'required|string|min:2|max:160', 'max' => 'sometimes|integer|min:3|max:15']);
+        // O nicho vem sempre do cadastro da empresa; o que o pedido trouxer é ignorado (muda-se só em updateNiche).
+        $d = $r->validate(['companyId' => 'required|integer|min:1', 'max' => 'sometimes|integer|min:3|max:15']);
         if (!env('GEMINI_API_KEY')) abort(400, 'A pesquisa na internet requer GEMINI_API_KEY no .env.');
-        Company::findOrFail($d['companyId']);
-        $run = ProspectRun::create(['companyId' => $d['companyId'], 'niche' => trim($d['niche']), 'location' => trim($d['location']), 'status' => 'A_CORRER']);
+        $c = Company::findOrFail($d['companyId']);
+        if (!$c->prospectNiche) {
+            $x = self::recognise($c);
+            self::saveNiche($c, $x['niche'], $x['location'], 'AUTO', $r->user()->id);
+        }
+        $run = ProspectRun::create(['companyId' => $c->id, 'niche' => $c->prospectNiche, 'location' => $c->prospectLocation, 'status' => 'A_CORRER']);
         $max = (int) ($d['max'] ?? 8);
         $tenant = Tenancy::id();
         if (app()->runningUnitTests()) {
