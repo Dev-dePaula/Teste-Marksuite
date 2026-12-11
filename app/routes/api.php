@@ -77,6 +77,8 @@ Route::middleware(['auth:sanctum', 'throttle:api', 'tenant', 'modules', \App\Htt
     Route::get('/prospect/runs/{id}', [ProspectController::class, 'run']);
     Route::get('/prospect/{id}/pdf', [ProspectController::class, 'pdfView']);
     Route::put('/prospect/{id}', [ProspectController::class, 'update'])->middleware('canwrite:opportunities');
+    Route::post('/prospect/{id}/approve', [ProspectController::class, 'approve'])->middleware('canwrite:opportunities');
+    Route::post('/prospect/runs/{id}/approve', [ProspectController::class, 'approveRun'])->middleware('canwrite:opportunities');
     Route::post('/prospect/{id}/send', [ProspectController::class, 'sendProposal'])->middleware(['canwrite:opportunities', 'throttle:30,60']);
     Route::post('/prospect/{id}/reply', [ProspectController::class, 'reply'])->middleware('canwrite:opportunities');
     Route::post('/prospect/{id}/optout', [ProspectController::class, 'optout'])->middleware('canwrite:opportunities');

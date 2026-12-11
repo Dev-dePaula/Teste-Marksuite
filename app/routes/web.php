@@ -12,6 +12,10 @@ if (request()->is('superadmin', 'superadmin/*', 'feedback', 'contacto')) {
         'session.secure' => request()->isSecure(), 'session.lifetime' => 120]);
 }
 
+// Descadastro da Prospecção IA: link assinado enviado no email (sem login).
+Route::get('/prospect/optout/{tenant}/{id}', [\App\Http\Controllers\Api\ProspectController::class, 'publicOptout'])
+    ->middleware(['signed', 'throttle:20,1'])->whereNumber(['tenant', 'id'])->name('prospect.optout');
+
 // ---------- formulários públicos (captura de leads e feedback) ----------
 Route::get('/contacto', [PublicCaptureController::class, 'leadForm']);
 Route::post('/contacto', [PublicCaptureController::class, 'lead'])->middleware('throttle:10,60');

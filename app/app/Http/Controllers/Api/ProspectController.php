@@ -5,24 +5,33 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\{Company, Opportunity, Prospect, ProspectRun, Setting};
 use App\Services\Ai;
-use App\Support\Tenancy;
+use App\Support\{Modules, Tenancy};
 use Dompdf\Dompdf;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Mail;
-use Symfony\Component\HttpKernel\Exception\HttpException;
+use Illuminate\Support\Facades\{Mail, URL};
 
 /** Prospecção por IA: nicho -> pesquisa na internet (Gemini + Google Search) -> empresas, dores e soluções -> proposta em PDF -> email -> resposta => CRM. */
 class ProspectController extends Controller
 {
-    private const DEFAULT_OFFER = [
-        'CRM e funil comercial: pipeline, follow-ups, score de prioridade e rascunhos de abordagem com IA.',
-        'Facturação (ainda não validada pela AGT): facturas, recibos, notas de crédito e envio ao cliente por WhatsApp/email.',
-        'Contabilidade e Financeiro: plano de contas, lançamentos automáticos, caixa, cobranças e despesas com aprovação.',
-        'Projectos e Operações: prazos, riscos, dependências e processos com responsáveis.',
-        'Pessoas: equipas, capacidade, sobrecarga e formação (Universidade).',
-        'Centro de Comando e BI: indicadores em tempo real e Central de Análise com IA.',
-        'Automação e agentes de IA (CEO, CFO, Vendas, Projectos) a partir dos dados da própria empresa.',
+    /** Descrição de venda por módulo; a oferta enviada à IA só inclui os módulos hoje visíveis (ver Modules::hidden()). */
+    private const OFFER = [
+        'crm' => 'CRM e funil comercial: pipeline, follow-ups, score de prioridade e rascunhos de abordagem com IA.',
+        'fat' => 'Facturação: facturas, recibos e notas de crédito, com envio ao cliente por WhatsApp/email.',
+        'cont' => 'Contabilidade: plano de contas e lançamentos automáticos.',
+        'fin' => 'Financeiro: caixa, cobranças e despesas com aprovação.',
+        'proj' => 'Projectos: prazos, riscos e dependências.',
+        'ops' => 'Operações: processos com responsáveis.',
+        'pes' => 'Pessoas: equipas, capacidade e sobrecarga.',
+        'uni' => 'Universidade: formação das equipas.',
+        'bi' => 'Relatórios (BI): indicadores em tempo real.',
+        'analise' => 'Central de Análise com IA.',
+        'ia' => 'Automação e agentes de IA (CEO, CFO, Vendas, Projectos) a partir dos dados da própria empresa.',
     ];
+
+    private static function offer(): array
+    {
+        return array_values(array_intersect_key(self::OFFER, array_flip(Modules::visible())));
+    }
 
     private const SYSTEM = "És analista comercial B2B. Pesquisas na internet (Google) e respondes SEMPRE em português de Angola.\n"
         . "Regras: (1) só incluis empresas reais encontradas nas pesquisas, com a URL da fonte; (2) telefone e email só se aparecerem literalmente numa fonte — caso contrário null, nunca inventes nem deduzas emails;\n"
@@ -126,7 +135,7 @@ class ProspectController extends Controller
         @set_time_limit(0);
         $run = ProspectRun::with('company')->find($runId);
         try {
-            $offer = implode("\n", self::DEFAULT_OFFER);
+            $offer = implode("\n", self::offer());
             $prompt = "Nicho: {$run->niche}\nLocalização: {$run->location}\n\n"
                 . "A nossa empresa ({$run->company->name}) oferece, como software e serviços:\n$offer\n\n"
                 . "Tarefa: pesquisa na internet até $max empresas reais deste nicho em {$run->location} (se faltarem, alarga ao país). Para cada uma identifica dores prováveis e quais das nossas soluções as resolvem. "
@@ -158,7 +167,6 @@ class ProspectController extends Controller
                 $created++;
             }
             $run->update(['status' => 'CONCLUIDA', 'summary' => json_encode($j['summary'] ?? new \stdClass, JSON_UNESCAPED_UNICODE), 'error' => $created ? null : 'Nenhuma empresa nova encontrada.']);
-            if ($created && self::config()['autoSend']) self::autoSend($runId);
         } catch (\Throwable $e) {
             report($e);
             $run?->update(['status' => 'FALHOU', 'error' => mb_substr($e->getMessage(), 0, 250)]);
@@ -184,7 +192,7 @@ class ProspectController extends Controller
             . '<h2>Como podemos ajudar</h2>' . $li($sols, 'Plataforma integrada de gestão comercial, facturação e finanças.')
             . '<h2>Próximo passo</h2><p>Propomos uma conversa de 20 minutos para validar estas hipóteses e desenhar a solução e o investimento adequados à vossa realidade. O diagnóstico inicial não tem custo.</p>'
             . '<h2>Contactos</h2><p>' . $e($co->name) . '</p>'
-            . '<p class="muted" style="font-size:8px;margin-top:30px">Se não deseja receber comunicações nossas, responda a este email com a palavra REMOVER.</p></body></html>';
+            . '<p class="muted" style="font-size:8px;margin-top:30px">Se não deseja receber comunicações nossas, use o link de descadastro que consta no email.</p></body></html>';
         $d = new Dompdf(['isRemoteEnabled' => false]);
         $d->loadHtml($html, 'UTF-8');
         $d->setPaper('A4');
@@ -207,14 +215,19 @@ class ProspectController extends Controller
         if (!$p->email) abort(400, 'Esta empresa não tem email. Edite o contacto antes de enviar.');
         if ($p->optOut) abort(400, 'Esta empresa pediu para não ser contactada.');
         if ($p->sentAt) abort(400, 'A proposta já foi enviada.');
+        if (!$p->approved) abort(409, 'Aprove a proposta antes de a enviar: nenhum email sai sem aprovação humana.');
         if ($cfg['sentToday'] >= $cfg['dailyCap']) abort(429, "Limite diário de {$cfg['dailyCap']} envios atingido.");
         $co = $p->run->company;
         $pdf = self::pdf($p);
+        $optoutUrl = self::optoutUrl($p);
         $text = "Bom dia,\n\n" . ($p->proposal ? "{$p->proposal}\n\n" : '') . "Em anexo segue uma proposta com o que observámos no vosso sector e como a {$co->name} pode ajudar. "
             . "Teríamos todo o gosto em conversar 20 minutos para a validar consigo — basta responder a este email.\n\n"
-            . "Cumprimentos,\nEquipa Comercial · {$co->name}\n\nSe não deseja receber comunicações nossas, responda com a palavra REMOVER.";
+            . "Cumprimentos,\nEquipa Comercial · {$co->name}\n\nSe não deseja receber comunicações nossas, deixe de as receber aqui: $optoutUrl";
         $file = 'Proposta-' . mb_substr(trim(preg_replace('/[^\w]+/u', '-', $p->name), '-'), 0, 40) . '.pdf';
-        Mail::raw($text, fn ($m) => $m->to($p->email)->subject("Proposta para {$p->name} — {$co->name}")->attachData($pdf, $file, ['mime' => 'application/pdf']));
+        Mail::raw($text, function ($m) use ($p, $co, $pdf, $file, $optoutUrl) {
+            $m->to($p->email)->subject("Proposta para {$p->name} — {$co->name}")->attachData($pdf, $file, ['mime' => 'application/pdf']);
+            $m->getHeaders()->addTextHeader('List-Unsubscribe', "<$optoutUrl>");
+        });
 
         // Entra no funil: a equipa comercial acompanha a partir daqui.
         $pains = json_decode($p->pains ?: '[]', true) ?: [];
@@ -228,17 +241,36 @@ class ProspectController extends Controller
         return $p;
     }
 
-    private static function autoSend(int $runId): void
+    private static function optoutUrl(Prospect $p): string
     {
-        foreach (Prospect::where('runId', $runId)->whereNotNull('email')->whereNull('sentAt')->where('optOut', false)->get() as $p) {
-            try {
-                self::send($p->id);
-            } catch (\Throwable $e) {
-                report($e);
-                if ($e instanceof HttpException && $e->getStatusCode() === 429) break;
-            }
-            sleep(5); // espaçar envios
-        }
+        return URL::signedRoute('prospect.optout', ['tenant' => Tenancy::id(), 'id' => $p->id]);
+    }
+
+    /** Descadastro público pelo link assinado do email (sem login): marca o contacto como não contactável. */
+    public function publicOptout(int $tenant, int $id)
+    {
+        Tenancy::set($tenant);
+        Prospect::where('id', $id)->update(['optOut' => true, 'approved' => false, 'status' => 'DESCARTADO']);
+        return response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Descadastro</title>'
+            . '<body style="font-family:sans-serif;max-width:480px;margin:15vh auto;padding:0 16px"><h2>Pedido registado</h2><p>Não voltará a receber comunicações nossas.</p></body>');
+    }
+
+    /** Aprovação humana: nenhum email sai sem isto. Com `autoSend` activo, aprovar envia logo (nunca no fim da pesquisa). */
+    public function approve(Request $r, int $id)
+    {
+        $p = Prospect::findOrFail($id);
+        if ($p->optOut) abort(400, 'Esta empresa pediu para não ser contactada.');
+        if ($p->sentAt) abort(400, 'A proposta já foi enviada.');
+        $ok = $r->boolean('approved', true);
+        $p->update(['approved' => $ok, 'status' => $ok ? 'APROVADA' : 'NOVO']);
+        return ($ok && $p->email && self::config()['autoSend']) ? self::send($p->id) : $p;
+    }
+
+    public function approveRun(int $id)
+    {
+        ProspectRun::findOrFail($id);
+        $n = Prospect::where('runId', $id)->whereNull('sentAt')->where('optOut', false)->where('approved', false)->update(['approved' => true, 'status' => 'APROVADA']);
+        return ['approved' => $n];
     }
 
     public function sendProposal(int $id) { return self::send($id); }
@@ -269,7 +301,10 @@ class ProspectController extends Controller
         $d = $r->validate(['email' => 'sometimes|nullable|email|max:255', 'phone' => 'sometimes|nullable|string|max:60', 'proposal' => 'sometimes|nullable|string|max:1000']);
         $p = Prospect::findOrFail($id);
         if (!empty($d['email'])) $d['email'] = strtolower($d['email']);
-        $p->update(array_map(fn ($v) => $v === '' ? null : $v, $d));
+        $p->fill(array_map(fn ($v) => $v === '' ? null : $v, $d));
+        // Alterar o texto ou o email invalida a aprovação: o que se aprovou deixa de ser o que vai sair.
+        if ($p->isDirty(['email', 'proposal']) && $p->approved && !$p->sentAt) { $p->approved = false; $p->status = 'NOVO'; }
+        $p->save();
         return $p;
     }
 

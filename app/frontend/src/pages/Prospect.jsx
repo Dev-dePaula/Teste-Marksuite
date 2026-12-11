@@ -2,8 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Confirm, Loader, PageHead, Tag, can, useAction, useApi, useToast } from '../ui.jsx';
 import { api, getToken } from '../api.js';
 
-const ST_L = { NOVO: 'Novo', ENVIADA: 'Enviada', RESPONDEU: 'Respondeu', DESCARTADO: 'Removido' };
-const ST_K = { NOVO: 'blue', ENVIADA: 'amber', RESPONDEU: 'green', DESCARTADO: 'red' };
+const ST_L = { NOVO: 'Novo', APROVADA: 'Aprovada', ENVIADA: 'Enviada', RESPONDEU: 'Respondeu', DESCARTADO: 'Removido' };
+const ST_K = { NOVO: 'blue', APROVADA: 'purple', ENVIADA: 'amber', RESPONDEU: 'green', DESCARTADO: 'red' };
 const list = (s) => { try { return JSON.parse(s) || []; } catch { return []; } };
 
 async function openPdf(id) {
@@ -56,7 +56,8 @@ function RunView({ runId, canEdit, cfg, onBack }) {
                       <td><Tag kind={ST_K[p.status]}>{ST_L[p.status] || p.status}</Tag></td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <button className="btn sm soft" onClick={() => setSel(p)}>Proposta</button>{' '}
-                        {canEdit && p.status === 'NOVO' && <button className="btn sm" onClick={() => (p.email ? setSend(p) : (setMail(''), setSel({ ...p, askMail: true })))}>Enviar</button>}
+                        {canEdit && p.status === 'NOVO' && <button className="btn sm" onClick={() => (p.email ? setSel(p) : (setMail(''), setSel({ ...p, askMail: true })))}>Rever e aprovar</button>}
+                        {canEdit && p.status === 'APROVADA' && <button className="btn sm" onClick={() => (p.email ? setSend(p) : (setMail(''), setSel({ ...p, askMail: true })))}>Enviar</button>}
                         {canEdit && p.status === 'ENVIADA' && <button className="btn sm" onClick={() => act(() => api.post(`/prospect/${p.id}/reply`), 'Marcada como respondida — oportunidade passou para a equipa comercial.', run.reload)}>Respondeu</button>}
                       </td>
                     </tr>
@@ -80,7 +81,9 @@ function RunView({ runId, canEdit, cfg, onBack }) {
                 <h4>Soluções que oferecemos</h4><ul>{list(sel.solutions).map((x, i) => <li key={i}>{x}</li>)}</ul>
                 {sel.sourceUrl && <small>Fonte: <a href={sel.sourceUrl} target="_blank" rel="noreferrer">{sel.sourceUrl}</a></small>}
                 <div style={{ display: 'flex', gap: 6, marginTop: 14, flexWrap: 'wrap' }}>
-                  <button className="btn sm" onClick={() => openPdf(sel.id).catch((e) => toast(e.message, true))}>Ver PDF</button>
+                  <button className="btn sm soft" onClick={() => openPdf(sel.id).catch((e) => toast(e.message, true))}>Ver PDF</button>
+                  {canEdit && sel.status === 'NOVO' && !sel.askMail && <button className="btn sm" onClick={() => act(() => api.post(`/prospect/${sel.id}/approve`), cfg?.autoSend && sel.email ? 'Proposta aprovada e enviada.' : 'Proposta aprovada. Já pode enviar.', () => { setSel(null); run.reload(); })}>Aprovar{cfg?.autoSend && sel.email ? ' e enviar' : ''}</button>}
+                  {canEdit && sel.status === 'APROVADA' && <button className="btn sm soft" onClick={() => act(() => api.post(`/prospect/${sel.id}/approve`, { approved: false }), 'Aprovação retirada.', () => { setSel(null); run.reload(); })}>Retirar aprovação</button>}
                   {canEdit && sel.status !== 'DESCARTADO' && <button className="btn sm soft" onClick={() => act(() => api.post(`/prospect/${sel.id}/optout`), 'Empresa removida da prospecção.', () => { setSel(null); run.reload(); })}>Não contactar</button>}
                   <button className="btn sm soft" onClick={() => setSel(null)}>Fechar</button>
                 </div>
@@ -145,7 +148,7 @@ export default function Prospect({ user }) {
           <span>Envios hoje: <strong>{c.sentToday}/{c.dailyCap}</strong></span>
           <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             <input type="checkbox" checked={c.autoSend} disabled={!isDG} onChange={(e) => act(() => api.put('/prospect/config', { autoSend: e.target.checked }), e.target.checked ? 'Envio automático ligado.' : 'Envio automático desligado.', cfg.reload)} />
-            Enviar automaticamente após a pesquisa (empresas com e-mail)</label>
+            Ao aprovar uma proposta, enviá-la logo (só empresas com e-mail). Nada é enviado sem aprovação.</label>
           {!isDG && <small style={{ color: 'var(--muted)' }}>Só o Director-Geral altera.</small>}
         </div>
       )}
