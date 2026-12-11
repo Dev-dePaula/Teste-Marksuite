@@ -83,7 +83,7 @@ class ProspectingServicesTest extends TestCase
 
     public function test_osm_filtros_por_nicho_e_resultados(): void
     {
-        $this->assertContains('["amenity"="pharmacy"]', OsmFinder::filters('Farmácias'));
+        $this->assertContains('["amenity"~"^(pharmacy)$"]', OsmFinder::filters('Farmácias'));
         $this->assertNotEmpty(OsmFinder::filters('Clínica dentária'));
         $this->assertStringContainsString('name', OsmFinder::filters('cerâmicas artesanais')[0]); // sem categoria: procura pelo nome
         $this->assertSame([], OsmFinder::filters('ab'));

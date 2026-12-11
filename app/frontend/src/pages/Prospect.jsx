@@ -191,6 +191,7 @@ export default function Prospect({ user }) {
       )}
       <div className="panel">
         <div className="hd"><h3>Pesquisas</h3></div>
+        <div style={{ padding: '0 16px 8px', color: 'var(--muted)', fontSize: 12 }}>Dados de empresas: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">colaboradores do OpenStreetMap</a> (licença ODbL), e os sites das próprias empresas.</div>
         <Loader state={runs}>{(rows) => (
           <table>
             <thead><tr><th>Data</th><th>Empresa</th><th>Nicho</th><th>Local</th><th>Empresas</th><th>Estado</th><th /></tr></thead>
